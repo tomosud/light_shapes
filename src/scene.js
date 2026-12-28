@@ -38,9 +38,10 @@ export function pack(L, slide) {
   L.forEach((l, i) => { const m = mid(l), o = i * 8; f.set([...m.c, m.half], o); u[o + 4] = packDir(m.d); f[o + 5] = l.size; u[o + 6] = (l.kind | (l.kind === 0 ? l.n : l.kind === 3 ? (l.layer + slide * 2) % 6 : 0) << 2) >>> 0; u[o + 7] = packCol(l.col); });
   return b;
 }
-export function room() {
+// coarse: スマホ用に、レリーフの板の目を 2 倍に粗くする (光の計算は画素ごとなので、減るのは輪郭の細かさだけ)
+export function room(coarse) {
   const o = [], F = [0.075, 0.075, 0.08, 9];
-  const plate = (x0, z0, x1, z1, st, m) => { const a = Math.round((x1 - x0) / st), b = Math.round((z1 - z0) / st), X = i => x0 + (x1 - x0) * i / a, Z = i => z0 + (z1 - z0) * i / b; for (let i = 0; i < a; i++) for (let j = 0; j < b; j++) quad(o, [[X(i), 0, Z(j + 1)], [X(i + 1), 0, Z(j + 1)], [X(i + 1), 0, Z(j)], [X(i), 0, Z(j)]], [0, 1, 0], m); };
+  const plate = (x0, z0, x1, z1, st, m) => { const q = coarse && st < 0.05 ? st * 2 : st, a = Math.round((x1 - x0) / q), b = Math.round((z1 - z0) / q), X = i => x0 + (x1 - x0) * i / a, Z = i => z0 + (z1 - z0) * i / b; for (let i = 0; i < a; i++) for (let j = 0; j < b; j++) quad(o, [[X(i), 0, Z(j + 1)], [X(i + 1), 0, Z(j + 1)], [X(i + 1), 0, Z(j)], [X(i), 0, Z(j)]], [0, 1, 0], m); };
   const G = [...F.slice(0, 3), 10]; plate(-9.2, -6.1, 9.2, 9, 0.1, F); plate(-2.7, -1.4, -0.3, 1.8, 0.0125, G); plate(0.3, -1.6, 0.9, 3, 0.0075, G); plate(1.6, -0.6, 2.8, 0.6, 0.0125, G);   // floor.wgsl の ZONES と同じ
   quad(o, [[-14, -0.2, -6], [14, -0.2, -6], [14, 6, -6], [-14, 6, -6]], [0, 0, 1], [0.34, 0.33, 0.32, 0.75]);
   quad(o, [[-9, -0.2, 9], [-9, -0.2, -6], [-9, 6, -6], [-9, 6, 9]], [1, 0, 0], [0.34, 0.33, 0.32, 0.75]);

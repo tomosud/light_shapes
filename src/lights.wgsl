@@ -75,7 +75,7 @@ fn glossRect(l: Lobe, c: vec3f, x: vec3f, y: vec3f) -> f32 {
 
 // 縦に伸ばしたぼけを先に作ってあるミップから引く。w = ぼけの幅 (絵に対する割合)。横の幅で段を、縦横の比で層を選ぶ
 fn tallMip(uv: vec2f, id: u32, w: vec2f) -> vec3f {
-  let t = max(w * 512.0, vec2f(1.0)); let k = clamp(log2(t.y / t.x), 0.0, 4.0); let lod = select(log2(t.x), log2(t.y) - 4.0, k >= 4.0); let i = u32(k); let c = clamp(uv, vec2f(0.0), vec2f(1.0));
+  let t = max(w * f32(textureDimensions(tex).x), vec2f(1.0)); let k = clamp(log2(t.y / t.x), 0.0, 4.0); let lod = select(log2(t.x), log2(t.y) - 4.0, k >= 4.0); let i = u32(k); let c = clamp(uv, vec2f(0.0), vec2f(1.0));
   return mix(textureSampleLevel(tex, smp, c, id + 6u * i, lod).rgb, textureSampleLevel(tex, smp, c, id + 6u * min(i + 1u, 4u), lod).rgb, fract(k));
 }
 
@@ -94,12 +94,13 @@ fn evalLight(L: Light, s: Surf, l: Lobe) -> Lit {
     var dc = col; var sc = col;
     let dn = min(dot(l.z, n), -0.03); let k = -h / dn; let X = p + k * vec2f(dot(l.z, ex), dot(l.z, ey));   // 反射の向きが光の面に当たる所
     if (kind == 3u) {   // 絵を引くのは、広がる光で 1 回、つやで 1 回
-      let m = vec2f(0.5, -0.5) / hs; dc *= textureSampleLevel(tex, smp, q * m + 0.5, id, clamp(log2(h * 256.0 / max(hs.x, hs.y)), 5.0, 9.0)).rgb;
+      let res = f32(textureDimensions(tex).x);
+      let m = vec2f(0.5, -0.5) / hs; dc *= textureSampleLevel(tex, smp, q * m + 0.5, id, clamp(log2(h * 0.5 * res / max(hs.x, hs.y)), log2(res) - 4.0, 9.0)).rgb;
       let uv = X * m + 0.5;
       if (U.tex.x == 1.0) {          // 単なるぼけ: 距離と粗さだけで段を選び、1 回引く
-        sc *= textureSampleLevel(tex, smp, clamp(uv, vec2f(0.0), vec2f(1.0)), id, log2(max(k * inverseSqrt(l.sx * l.sy) * inverseSqrt(hs.x * hs.y) * 256.0 * U.tex.y, 1.0))).rgb;
+        sc *= textureSampleLevel(tex, smp, clamp(uv, vec2f(0.0), vec2f(1.0)), id, log2(max(k * inverseSqrt(l.sx * l.sy) * inverseSqrt(hs.x * hs.y) * 0.5 * res * U.tex.y, 1.0))).rgb;
       } else if (U.tex.x == 3.0) {   // 縦に 4 倍伸ばした絵を、単なるぼけで 1 回引く
-        sc *= textureSampleLevel(tex, smp, clamp(uv, vec2f(0.0), vec2f(1.0)), id + 12u, log2(max(k / (l.sy * hs.x) * 256.0 * U.tex.y, 1.0))).rgb;
+        sc *= textureSampleLevel(tex, smp, clamp(uv, vec2f(0.0), vec2f(1.0)), id + 12u, log2(max(k / (l.sy * hs.x) * 0.5 * res * U.tex.y, 1.0))).rgb;
       } else {
         let d1 = l.x * (k / l.sx); let d2 = l.y * (k / l.sy); let g1 = d1 - l.z * (dot(d1, n) / dn); let g2 = d2 - l.z * (dot(d2, n) / dn);
         let u1 = vec2f(dot(g1, ex), dot(g1, ey)) * m * U.tex.y; let u2 = vec2f(dot(g2, ex), dot(g2, ey)) * m * U.tex.y;

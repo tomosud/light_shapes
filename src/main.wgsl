@@ -1,4 +1,4 @@
-struct Uni { vp: mat4x4f, eye: vec4f, a: vec4f, b: vec4f, tex: vec4f }   // a: 計算, 見る成分, 路面の粗さ, 水たまり  b: 灯数, コマ番号, 幅, くり返し  tex: 引き方, 幅の係数, 床の形, 遠くの凹凸を粗さへ回す
+struct Uni { vp: mat4x4f, eye: vec4f, a: vec4f, b: vec4f, tex: vec4f }   // eye.w: 基準で 1 コマにばらまく数  a: 計算, 見る成分, 路面の粗さ, 水たまり  b: 灯数, コマ番号, 幅, くり返し  tex: 引き方, 幅の係数, 床の形, 遠くの凹凸を粗さへ回す
 @group(0) @binding(0) var<uniform> U: Uni;
 @group(0) @binding(1) var<storage, read> lights: array<Light>;
 @group(0) @binding(2) var tex: texture_2d_array<f32>;
@@ -43,15 +43,15 @@ fn hit(L: Light, P: vec3f, R: vec3f) -> vec4f {
   return no;
 }
 fn reference(s: Surf) -> Lit {
-  var o: Lit; let nl = u32(U.b.x); let up = select(vec3f(0, 1, 0), vec3f(1, 0, 0), abs(s.N.y) > 0.9); let T = normalize(cross(up, s.N)); let B = cross(s.N, T);
+  var o: Lit; let rays = u32(U.eye.w); let nl = u32(U.b.x); let up = select(vec3f(0, 1, 0), vec3f(1, 0, 0), abs(s.N.y) > 0.9); let T = normalize(cross(up, s.N)); let B = cross(s.N, T);
   let nv = max(dot(s.N, s.V), 1e-3); let a2 = pow(s.rough, 4.0);
-  for (var i = 0u; i < 48u; i++) {
+  for (var i = 0u; i < rays; i++) {
     let u = rnd(); let ph = 2.0 * PI * rnd(); let ch = sqrt((1.0 - u) / (1.0 + (a2 - 1.0) * u)); let sh = sqrt(max(1.0 - ch * ch, 0.0));
     let H = T * (cos(ph) * sh) + B * (sin(ph) * sh) + s.N * ch; let vh = dot(s.V, H); if (vh <= 0.0) { continue; }
     let R = 2.0 * vh * H - s.V; let nr = dot(s.N, R); if (nr <= 0.0) { continue; }
     var best = vec4f(0.0, 0.0, 0.0, 1e9); for (var k = 0u; k < nl; k++) { let q = hit(lights[k], s.P, R); if (q.w < best.w) { best = q; } }
     let G = 2.0 * nr * nv / (nv * sqrt(a2 + (1.0 - a2) * nr * nr) + nr * sqrt(a2 + (1.0 - a2) * nv * nv));
-    o.spec += best.rgb * (s.F0 + (1.0 - s.F0) * pow(1.0 - vh, 5.0)) * (G * vh / (nv * ch)) / 48.0;
+    o.spec += best.rgb * (s.F0 + (1.0 - s.F0) * pow(1.0 - vh, 5.0)) * (G * vh / (nv * ch)) / U.eye.w;
   }
   for (var k = 0u; k < nl; k++) {
     let L = lights[k]; let kind = L.kind & 3u; let ax = oct(L.dir); let col = rgbe(L.color); let n = select(16u, max(L.kind >> 2u, 1u), kind == 0u);

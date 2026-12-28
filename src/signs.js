@@ -1,5 +1,6 @@
 // サイネージの絵 (架空)。縦長 3 枚・横長 3 枚を描き、ぼけた段 (ミップ) まで作る
-export const N = 512, LAYERS = 6, STRETCH = 5;   // STRETCH: 縦のぼけが横の 1, 2, 4, 8, 16 倍
+export const LAYERS = 6, STRETCH = 5;   // STRETCH: 縦のぼけが横の 1, 2, 4, 8, 16 倍
+let N = 512;
 const W = (c, w, h, f) => { c.save(); c.scale(N / w, N / h); f(c, w, h); c.restore(); };
 const text = (c, s, x, y, px, col, w = 700) => { c.font = `${w} ${px}px "Yu Gothic UI",Meiryo,sans-serif`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillStyle = col; c.fillText(s, x, y); };
 const grad = (c, w, h, a) => { const g = c.createLinearGradient(0, 0, 0, h); a.forEach((k, i) => g.addColorStop(i / (a.length - 1), k)); c.fillStyle = g; c.fillRect(0, 0, w, h); };
@@ -20,8 +21,9 @@ function tall(a, n, d) {
 }
 const enc = Uint8Array.from({ length: 4096 }, (_, i) => Math.round(255 * (i / 4095) ** (1 / 2.2)));
 const bytes = (a, n) => { const b = new Uint8Array(n * n * 4); for (let i = 0; i < n * n; i++) { for (let k = 0; k < 3; k++) b[i * 4 + k] = enc[Math.round(4095 * a[i * 3 + k])]; b[i * 4 + 3] = 255; } return b; };
-// 返り値は [伸ばし方][絵][段]
-export function signMips() {
+// 返り値は [伸ばし方][絵][段]。size = 1 辺の画素数
+export function signMips(size) {
+  N = size;
   const cv = new OffscreenCanvas(N, N), c = cv.getContext('2d', { willReadFrequently: true });
   const all = Array.from({ length: STRETCH }, () => []);
   DRAW.forEach(f => {

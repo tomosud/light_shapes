@@ -1,8 +1,10 @@
 # 続きの入口
 
-2026-12-29 時点。4 種の光が動き、基準との比較までできる。まだ公開も push もしていない。
+2026-12-29 時点。4 種の光が動き、基準との比較までできる。https://tomosud.github.io/light_shapes/ で公開（main に push すると更新される）。
 
 - 開く: `run.bat`、または `python server.py <ポート>`
+- `src` に JS を足したら、`index.html` の版付けの一覧にも足す（古いファイルが残るのを防ぐため）
+- スマホ用の設定は `src/main.js` の `phone`。`?phone=1` で PC でも確かめられる
 - 自動の撮影: `?noloop=1&size=1600x900` を付け、`window.ready` を待って `app.step(0)` を呼ぶ。`app.opt` に設定、`rep` は重さを測るための繰り返し
 
 ## 次の候補
