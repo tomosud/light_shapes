@@ -1,10 +1,16 @@
-struct Uni { vp: mat4x4f, eye: vec4f, a: vec4f, b: vec4f, tex: vec4f }   // a: 計算, 見る成分, 路面の粗さ, 水たまり  b: 灯数, コマ番号, 幅, くり返し  tex: 引き方, 幅の係数
+struct Uni { vp: mat4x4f, eye: vec4f, a: vec4f, b: vec4f, tex: vec4f }   // a: 計算, 見る成分, 路面の粗さ, 水たまり  b: 灯数, コマ番号, 幅, くり返し  tex: 引き方, 幅の係数, 床の形, 遠くの凹凸を粗さへ回す
 @group(0) @binding(0) var<uniform> U: Uni;
 @group(0) @binding(1) var<storage, read> lights: array<Light>;
 @group(0) @binding(2) var tex: texture_2d_array<f32>;
 @group(0) @binding(3) var smp: sampler;
 struct V { @builtin(position) pos: vec4f, @location(0) P: vec3f, @location(1) N: vec3f, @location(2) @interpolate(flat) m: vec4f }
-@vertex fn vs(@location(0) p: vec3f, @location(1) n: vec3f, @location(2) m: vec4f) -> V { return V(U.vp * vec4f(p, 1.0), p, n, m); }
+@vertex fn vs(@location(0) p: vec3f, @location(1) n: vec3f, @location(2) m: vec4f) -> V {
+  var q = p;
+  if (m.w >= 9.0) {   // 床。レリーフの所には細かい板を重ねるので、下の粗い板は沈める
+    q.y += height(p.xz); if (m.w < 9.5) { for (var i = 0u; i < 3u; i++) { let z = ZONES[i]; if (all(p.xz > z.xy + 0.05) && all(p.xz < z.zw - 0.05)) { q.y -= 0.07; } } }
+  }
+  return V(U.vp * vec4f(q, 1.0), q, n, m);
+}
 
 fn h21(p: vec2f) -> f32 { let q = fract(p * vec2f(123.34, 456.21)); let r = q + dot(q, q + 45.32); return fract(r.x * r.y); }
 fn noise(p: vec2f) -> f32 { let i = floor(p); let f = fract(p); let u = f * f * (3.0 - 2.0 * f);
@@ -66,19 +72,22 @@ fn reference(s: Surf) -> Lit {
 }
 
 @fragment fn fs(v: V) -> @location(0) vec4f {
-  let gx = dpdx(v.N.xy); let gy = dpdy(v.N.xy);
+  let gx = dpdx(v.N.xy); let gy = dpdy(v.N.xy); let px = dpdx(v.P); let py = dpdy(v.P);
+  let isRef = (U.a.x > 1.5 && v.pos.x > U.b.z * 0.5) || U.a.x == 1.0;
+  var s: Surf; s.P = v.P; s.N = normalize(v.N); s.F0 = vec3f(0.04); s.rough = v.m.w; var alb = v.m.rgb; var lost = 0.0;
+  seed = (u32(v.pos.x) * 1973u + u32(v.pos.y) * 9277u + u32(U.b.y) * 26699u) | 1u;
+  if (isRef) { s.P += px * (rnd() - 0.5) + py * (rnd() - 0.5); }   // 基準は画素の中もばらまいて平均する
+  if (v.m.w >= 9.0) { let g = ground(s.P, alb, select(sqrt(length(px) * length(py)), 0.0, isRef)); s.N = g.N; alb = g.alb; s.rough = g.rough; s.F0 = g.F0; lost = g.lost; }
+  else if (v.m.w >= 2.0) { s.rough = v.m.w - 2.0; s.F0 = alb; alb = vec3f(0.0); }
   if (v.m.w < 0.0) {   // 光っている形そのもの
     if (v.m.w < -1.5) { return vec4f(v.m.rgb * textureSampleGrad(tex, smp, v.N.xy, u32(-v.m.w - 2.0), gx, gy).rgb, 1.0); }
     return vec4f(v.m.rgb, 1.0);
   }
-  var s: Surf; s.P = v.P; s.N = normalize(v.N); s.V = normalize(U.eye.xyz - v.P); s.F0 = vec3f(0.04); s.rough = v.m.w; var alb = v.m.rgb;
-  if (v.m.w >= 9.0) {  // 路面
-    let g = noise(v.P.xz * 38.0) * 0.5 + noise(v.P.xz * 91.0) * 0.5; alb *= 0.7 + 0.6 * g; s.rough = U.a.z;
-    if (U.a.w > 0.5) { let p = smoothstep(0.42, 0.62, noise(v.P.xz * 0.55 + 3.7) * 0.7 + noise(v.P.xz * 1.9) * 0.3); s.rough = mix(min(U.a.z + 0.22 + 0.1 * g, 1.0), U.a.z, p); alb *= mix(1.0, 0.55, p); }
-  } else if (v.m.w >= 2.0) { s.rough = v.m.w - 2.0; s.F0 = alb; alb = vec3f(0.0); }
+  s.V = normalize(U.eye.xyz - s.P); let back = 0.02 - dot(s.N, s.V); if (back > 0.0) { s.N = normalize(s.N + s.V * back); }   // 裏を向いた凹凸は、視線すれすれまで起こす
   s.rough = clamp(s.rough, 0.045, 1.0);
-  var o: Lit; let isRef = (U.a.x > 1.5 && v.pos.x > U.b.z * 0.5) || U.a.x == 1.0;
-  if (isRef) { seed = (u32(v.pos.x) * 1973u + u32(v.pos.y) * 9277u + u32(U.b.y) * 26699u) | 1u; o = reference(s); }
+  s.rough = min(pow(pow(s.rough, 4.0) + 2.0 * lost, 0.25), 1.0);   // 画素より細かくて消した凹凸の分
+  var o: Lit;
+  if (isRef) { o = reference(s); }
   else {
     let rep = u32(U.b.w); let P = s.P; let lobe = lobeOf(s);   // くり返しは重さを測るためだけ
     for (var r = 0u; r < rep; r++) { s.P = P + s.N * (f32(r) * 1e-5); for (var i = 0u; i < u32(U.b.x); i++) { let q = evalLight(lights[i], s, lobe); o.diff += q.diff; o.spec += q.spec; } }
