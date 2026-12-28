@@ -1,14 +1,14 @@
 import { SETS, pack, room, shapes, V } from './scene.js';
-import { signMips, N, LAYERS } from './signs.js';
+import { signMips, N, LAYERS, STRETCH } from './signs.js';
 const $ = s => document.querySelector(s), url = new URLSearchParams(location.search);
-const opt = { set: 3, mode: 0, part: 0, rough: 0.16, puddle: true, count: 24, tex: 0, move: false, gain: 1, rep: 1, wave: 0, bump: true, relief: true, widen: true }, first = { ...opt };
+const opt = { set: 3, mode: 0, part: 0, rough: 0.16, puddle: true, count: 24, tex: 3, move: false, gain: 1, rep: 1, wave: 0, bump: true, relief: true, widen: true }, first = { ...opt };
 for (const [k, v] of url) if (k in opt) opt[k] = typeof opt[k] === 'boolean' ? v === '1' : +v;
 const cam = { eye: [0, 1.6, 5.2], yaw: 0, pitch: -0.13, fov: 62 };
 const PANEL = [
   ['光の形', 'set', SETS.map((s, i) => [s.name, i])], ['計算', 'mode', [['軽い式', 0], ['基準（総当たり）', 1], ['左右で比べる', 2]], '基準は数千回ばらまいて足したもの。止まっている間にノイズが消えます'],
   ['見る成分', 'part', [['両方', 0], ['広がる光', 1], ['つや', 2]]], ['路面の粗さ', 'rough', 'range', [0.05, 0.9, 0.01]], ['水たまり（粗さのむら）', 'puddle', 'check'],
   ['床の形', 'wave', [['平ら', 0], ['波打つ', 1]]], ['細かい凹凸（法線マップ相当）', 'bump', 'check'], ['一部をレリーフに', 'relief', 'check', null, '石畳・点字ブロック・マンホール'], ['遠くの凹凸を粗さへ回す', 'widen', 'check', null, '画素より細かい凹凸を消し、その分を粗くして、ちらつきを抑えます'],
-  ['点の数（点の列）', 'count', 'range', [4, 200, 1], '数を増やしても式は 1 回のままです'], ['サイネージの絵の引き方', 'tex', [['縦に伸ばす', 0], ['丸くぼかす', 1]], '縦に伸ばす = 路面の反射の形に合わせて引く'],
+  ['点の数（点の列）', 'count', 'range', [4, 200, 1], '数を増やしても式は 1 回のままです'], ['サイネージの絵の引き方', 'tex', [['縦 4 倍の絵', 3], ['単なるぼけ', 1], ['縦の伸びも選ぶ', 2], ['GPU 任せ', 0]], '縦 4 倍の絵 = 先に縦へ伸ばしてぼかした絵を、単なるぼけとして 1 回引く'],
   ['サイネージを切り替える', 'move', 'check'], ['露出', 'gain', 'range', [0.2, 4, 0.05]],
 ];
 const sync = [];
@@ -44,8 +44,8 @@ async function main() {
   const full = (e, format, blend) => dev.createRenderPipelineAsync({ layout: 'auto', vertex: { module: post, entryPoint: 'vs' }, fragment: { module: post, entryPoint: e, targets: [{ format, blend }] } }), k = { srcFactor: 'constant', dstFactor: 'one-minus-constant' };
   const [accP, toneP] = await Promise.all([full('copy', H, { color: k, alpha: k }), full('tone', fmt)]);
   const ub = dev.createBuffer({ size: 128, usage: 72 }), gb = dev.createBuffer({ size: 16, usage: 72 }), lb = dev.createBuffer({ size: 32 * 16, usage: 136 });
-  const tx = dev.createTexture({ size: [N, N, LAYERS], format: 'rgba8unorm-srgb', mipLevelCount: Math.log2(N) + 1, usage: 6 });
-  signMips().forEach((m, z) => m.forEach((d, i) => dev.queue.writeTexture({ texture: tx, mipLevel: i, origin: [0, 0, z] }, d, { bytesPerRow: (N >> i) * 4 }, [N >> i, N >> i])));
+  const tx = dev.createTexture({ size: [N, N, LAYERS * STRETCH], format: 'rgba8unorm-srgb', mipLevelCount: Math.log2(N) + 1, usage: 6 });
+  const t0 = performance.now(), pics = signMips(); window.signMs = performance.now() - t0; pics.flat().forEach((m, z) => m.forEach((d, i) => dev.queue.writeTexture({ texture: tx, mipLevel: i, origin: [0, 0, z] }, d, { bytesPerRow: (N >> i) * 4 }, [N >> i, N >> i])));
   const smp = dev.createSampler({ magFilter: 'linear', minFilter: 'linear', mipmapFilter: 'linear', maxAnisotropy: 16 });
   const bg = dev.createBindGroup({ layout: pipe.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: ub } }, { binding: 1, resource: { buffer: lb } }, { binding: 2, resource: tx.createView({ dimension: '2d-array' }) }, { binding: 3, resource: smp }] });
   const qs = hasT && dev.createQuerySet({ type: 'timestamp', count: 2 }), qb = hasT && dev.createBuffer({ size: 16, usage: 516 }), rb = []; let T, sig = '', key = '', acc = 0, vb, vn = 0, nl = 0, ms = 0, fps = 60, last = performance.now(), clock = 0, sizeFix = url.get('size')?.split('x').map(Number);
@@ -62,7 +62,7 @@ async function main() {
     const slide = opt.move ? Math.floor(clock / 2.5) % 3 : 0, s = [opt.set, opt.count, slide].join();
     if (s !== sig) { sig = s; const L = SETS[opt.set].lights(opt.count), d = shapes(L, slide); nl = L.length; dev.queue.writeBuffer(lb, 0, pack(L, slide)); if (!vb || vb.size < d.byteLength) { vb?.destroy(); vb = dev.createBuffer({ size: d.byteLength, usage: 40 }); } dev.queue.writeBuffer(vb, 0, d); vn = d.length / 10; }
     const k = JSON.stringify([opt, cam, sig]); if (k !== key) { key = k; acc = 0; } const ref = opt.mode > 0; if (acc < 4096) acc++;
-    dev.queue.writeBuffer(ub, 0, new Float32Array([...viewProj(T.w / T.h), ...cam.eye, 0, opt.mode, opt.part, opt.rough, +opt.puddle, nl, acc, T.w, opt.rep, opt.tex, 2, opt.wave + 2 * opt.bump + 4 * opt.relief, +opt.widen])); dev.queue.writeBuffer(gb, 0, new Float32Array([opt.gain, 0, 0, 0]));
+    dev.queue.writeBuffer(ub, 0, new Float32Array([...viewProj(T.w / T.h), ...cam.eye, 0, opt.mode, opt.part, opt.rough, +opt.puddle, nl, acc, T.w, opt.rep, opt.tex, [2, 2, 1.4, 1.4][opt.tex], opt.wave + 2 * opt.bump + 4 * opt.relief, +opt.widen])); dev.queue.writeBuffer(gb, 0, new Float32Array([opt.gain, 0, 0, 0]));
     const e = dev.createCommandEncoder(), p = e.beginRenderPass({ colorAttachments: [{ view: T.ms4, resolveTarget: T.one, loadOp: 'clear', storeOp: 'discard', clearValue: [0.002, 0.003, 0.006, 1] }], depthStencilAttachment: { view: T.z, depthClearValue: 1, depthLoadOp: 'clear', depthStoreOp: 'discard' }, ...(hasT && { timestampWrites: { querySet: qs, beginningOfPassWriteIndex: 0, endOfPassWriteIndex: 1 } }) });
     p.setPipeline(pipe); p.setBindGroup(0, bg); p.setVertexBuffer(0, vb); p.draw(vn); p.setVertexBuffer(0, roomB); p.draw(roomB.size / 40); p.end();
     if (ref) { const q = e.beginRenderPass({ colorAttachments: [{ view: T.sum, loadOp: acc === 1 ? 'clear' : 'load', storeOp: 'store' }] }); q.setPipeline(accP); q.setBlendConstant(Array(4).fill(1 / acc)); q.setBindGroup(0, T.acc); q.draw(3); q.end(); }

@@ -73,6 +73,12 @@ fn glossRect(l: Lobe, c: vec3f, x: vec3f, y: vec3f) -> f32 {
   let F = edge(a, b) + edge(b, d) + edge(d, e) + edge(e, a); let m = length(F); return max((m * m + abs(F.z) * sign(dot(F, a + b + d + e)) * sign(F.z)) / (m + 1.0), 0.0);
 }
 
+// 縦に伸ばしたぼけを先に作ってあるミップから引く。w = ぼけの幅 (絵に対する割合)。横の幅で段を、縦横の比で層を選ぶ
+fn tallMip(uv: vec2f, id: u32, w: vec2f) -> vec3f {
+  let t = max(w * 512.0, vec2f(1.0)); let k = clamp(log2(t.y / t.x), 0.0, 4.0); let lod = select(log2(t.x), log2(t.y) - 4.0, k >= 4.0); let i = u32(k); let c = clamp(uv, vec2f(0.0), vec2f(1.0));
+  return mix(textureSampleLevel(tex, smp, c, id + 6u * i, lod).rgb, textureSampleLevel(tex, smp, c, id + 6u * min(i + 1u, 4u), lod).rgb, fract(k));
+}
+
 fn evalLight(L: Light, s: Surf, l: Lobe) -> Lit {
   var o: Lit; let kind = L.kind & 3u; let id = L.kind >> 2u; let col = rgbe(L.color); let ax = oct(L.dir); let to = L.c - s.P;
   if (kind < 2u) {   // ---- 点の列・ライン
@@ -89,10 +95,17 @@ fn evalLight(L: Light, s: Surf, l: Lobe) -> Lit {
     let dn = min(dot(l.z, n), -0.03); let k = -h / dn; let X = p + k * vec2f(dot(l.z, ex), dot(l.z, ey));   // 反射の向きが光の面に当たる所
     if (kind == 3u) {   // 絵を引くのは、広がる光で 1 回、つやで 1 回
       let m = vec2f(0.5, -0.5) / hs; dc *= textureSampleLevel(tex, smp, q * m + 0.5, id, clamp(log2(h * 256.0 / max(hs.x, hs.y)), 5.0, 9.0)).rgb;
-      let d1 = l.x * (k / l.sx); let d2 = l.y * (k / l.sy); let g1 = d1 - l.z * (dot(d1, n) / dn); let g2 = d2 - l.z * (dot(d2, n) / dn);
-      var u1 = vec2f(dot(g1, ex), dot(g1, ey)) * m * U.tex.y; var u2 = vec2f(dot(g2, ex), dot(g2, ey)) * m * U.tex.y;
-      if (U.tex.x > 0.5) { let g = sqrt(length(u1) * length(u2)); u1 = vec2f(g, 0.0); u2 = vec2f(0.0, g); }   // 比べる用: 丸くぼかす
-      sc *= textureSampleGrad(tex, smp, clamp(X * m + 0.5, vec2f(0.0), vec2f(1.0)), id, u1, u2).rgb;
+      let uv = X * m + 0.5;
+      if (U.tex.x == 1.0) {          // 単なるぼけ: 距離と粗さだけで段を選び、1 回引く
+        sc *= textureSampleLevel(tex, smp, clamp(uv, vec2f(0.0), vec2f(1.0)), id, log2(max(k * inverseSqrt(l.sx * l.sy) * inverseSqrt(hs.x * hs.y) * 256.0 * U.tex.y, 1.0))).rgb;
+      } else if (U.tex.x == 3.0) {   // 縦に 4 倍伸ばした絵を、単なるぼけで 1 回引く
+        sc *= textureSampleLevel(tex, smp, clamp(uv, vec2f(0.0), vec2f(1.0)), id + 12u, log2(max(k / (l.sy * hs.x) * 256.0 * U.tex.y, 1.0))).rgb;
+      } else {
+        let d1 = l.x * (k / l.sx); let d2 = l.y * (k / l.sy); let g1 = d1 - l.z * (dot(d1, n) / dn); let g2 = d2 - l.z * (dot(d2, n) / dn);
+        let u1 = vec2f(dot(g1, ex), dot(g1, ey)) * m * U.tex.y; let u2 = vec2f(dot(g2, ex), dot(g2, ey)) * m * U.tex.y;
+        if (U.tex.x == 2.0) { sc *= tallMip(uv, id, sqrt(vec2f(u1.x * u1.x + u2.x * u2.x, u1.y * u1.y + u2.y * u2.y))); }
+        else { sc *= textureSampleGrad(tex, smp, clamp(uv, vec2f(0.0), vec2f(1.0)), id, u1, u2).rgb; }
+      }
     }
     o.diff = dc * max(dot(s.N, r), 0.0) * h * A / (r2 * (r2 + A));   // 広がる光は 1 点で近似 (同じ広さの円を正面から見た式)
     o.spec = sc * glossRect(l, to, ex * hs.x, ey * hs.y); let c = clamp(X, -hs, hs); o.spec *= fix(s, l, to + ex * c.x + ey * c.y);
