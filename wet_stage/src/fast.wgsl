@@ -97,8 +97,9 @@ fn folk(s: Surf, l: Lobe, back: vec3f) -> vec3f {
   }
   return c;
 }
+override MELT: f32 = 1.0; var<private> melt: vec2f = vec2f(0.5);   // 表を引く位置を、画素ごとに区画の中で散らす幅と、その乱数 (0〜1。コマごとには変えない)
 fn gleamTable(P: vec3f, l: Lobe) -> vec3f {
-  let cell = vec2u(clamp(cellOf(P.xz), vec2f(0.0), vec2f(textureDimensions(zoneTex) / CELL) - 0.01));   // 床のどの区画か
+  let cell = vec2u(clamp(cellOf(P.xz) + (melt - 0.5) * MELT * min(14.0 / l.sx, 1.0), vec2f(0.0), vec2f(textureDimensions(zoneTex) / CELL) - 0.01));   // 床のどの区画か。粗い所ほど広く散らして、区画の形が見えないようにする
   let h = l.z.xz / (abs(l.z.x) + abs(l.z.z) + max(l.z.y, 0.0)); let uv = vec2f(h.x + h.y, h.x - h.y) * 0.5 + 0.5;   // 反射の向き (上半分) → 正方形
   let ids = textureLoad(zoneTex, cell * CELL + vec2u(clamp(uv * f32(CELL), vec2f(0.0), vec2f(f32(CELL) - 1.0))), 0);
   let Lx = l.x * l.sx; let Ly = l.y * l.sy; var sum = vec3f(0.0); if (WALL && (ids.a >> 8u) > 0u) { hider(ids.a >> 8u, P, l); }   // 8 つ目の枠は、手前で隠す箱の番号

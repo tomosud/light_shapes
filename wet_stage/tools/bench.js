@@ -1,7 +1,7 @@
 // GPU 時間を厳密に測る部品 (tools/bench.py が使う)。床を描く所だけを、毎回順番を変えて、待ちを挟んで測る
 // 案 = { opt: 設定, wet: 床以外も描く, grid: 床の格子を何分の 1 に, edit: [[ファイル, 元の行, 置き換え]], rep: 反射を何回繰り返すか }
 const cross = (a, b) => b.reduce((s, [f, x, y]) => { if (s[f].split(x).length !== 2) throw Error(`置き換える行が見つかりません (${f}): ${x.slice(0, 80)}`); return { ...s, [f]: s[f].replace(x, () => y) }; }, a);
-const OWN = /^(a|layers|taps|multi|cone|view|thin|bin|steps|vis|cutoff|gather|raw|lost|tier|fWet|fWetSee|f(Take|Hunt|Tries|See|Each|Steps|Bin|Old|Fine|Fix|Dim1|Zig|Form|All|Sharp|Soft|Blur))$/;   // 案ごとに効く設定
+const OWN = /^(a|layers|taps|multi|cone|view|thin|bin|steps|vis|cutoff|gather|raw|lost|tier|fWet|fWetSee|f(Take|Hunt|Tries|See|Each|Steps|Bin|Old|Fine|Fix|Dim1|Zig|Form|All|Sharp|Soft|Blur|Melt))$/;   // 案ごとに効く設定
 export async function setup(plans) {
   const { dev, bench } = window.app, { W, X, src } = bench(), list = [];
   for (const [name, p] of Object.entries(plans)) {
