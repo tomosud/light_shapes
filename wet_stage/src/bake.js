@@ -1,6 +1,7 @@
 // 読み込み時の支度: 灯の表、箱の木、街の広がる光、撮影 (色・奥行き・番号・暗い面)、円錐の計算
 import { buildScene, bvh, boxBounds, lightBounds, packLight, hitBoxes, rightOf, cross, mad, sub, norm, len, dot } from './scene.js';
 import { signMips, IMAGES, FACADE } from './signs.js';
+import { buildFast, EXTRA } from './fast.js';
 export const CAP0 = [0, 1.0, 0.5];
 const U = GPUBufferUsage, T = GPUTextureUsage;
 
@@ -20,7 +21,7 @@ export async function bake(dev, src, opt, uni, say) {
   const L = layouts(dev), mk = (size, usage, data) => { const b = dev.createBuffer({ size: Math.max(16, size), usage: usage | U.COPY_DST }); if (data) dev.queue.writeBuffer(b, 0, data); return b; };
   const scene = buildScene(opt.scene), { boxes } = scene; const free = scene.lights.filter(l => l.free), lights = [...scene.lights.filter(l => !l.free), ...free], nFixed = lights.length - free.length;
   // 看板の絵
-  const pics = signMips(), N = pics.size, signs = dev.createTexture({ size: [N, N, pics.layers.length], format: 'rgba8unorm-srgb', mipLevelCount: Math.log2(N) + 1, usage: T.TEXTURE_BINDING | T.COPY_DST });
+  const pics = signMips(EXTRA), N = pics.size, signs = dev.createTexture({ size: [N, N, pics.layers.length], format: 'rgba8unorm-srgb', mipLevelCount: Math.log2(N) + 1, usage: T.TEXTURE_BINDING | T.COPY_DST });
   pics.layers.forEach((m, z) => m.forEach((d, i) => dev.queue.writeTexture({ texture: signs, mipLevel: i, origin: [0, 0, z] }, d, { bytesPerRow: (N >> i) * 4 }, [N >> i, N >> i])));
   const lightTex = dev.createTexture({ size: [128, Math.ceil(lights.length / 64)], format: 'rgba32uint', usage: T.TEXTURE_BINDING | T.COPY_DST });
   const writeLights = gainOf => { const b = new ArrayBuffer(128 * 16 * lightTex.height), v = { f: new Float32Array(b), u: new Uint32Array(b) }; lights.forEach((l, i) => { const [g, id] = gainOf ? gainOf(l, i) : [1, l.id]; packLight(v, i * 8, l, g, id); }); dev.queue.writeTexture({ texture: lightTex }, b, { bytesPerRow: 2048 }, [128, lightTex.height]); };
@@ -36,13 +37,16 @@ export async function bake(dev, src, opt, uni, say) {
   const cap = [...opt.cap], cheb = b => Math.max(...b.lo.map((v, i) => Math.max(v - cap[i], cap[i] - b.hi[i], 0))), zn = Math.min(...boxes.map(b => cheb(boxBounds(b))), ...lights.map(l => cheb(lightBounds(l)))) * 0.98;
   uni.set([...cap, zn], 44); dev.queue.writeBuffer(ub, 0, uni);
   // 灯ごとの下調べ: 撮影点から見えるか、近い灯どうしを別の枚へ分ける組分け
-  const avg = l => l.kind === 3 ? l.col.map((v, i) => v * pics.avg[l.id][i]) : l.col, lum = c => 0.21 * c[0] + 0.72 * c[1] + 0.07 * c[2], cls = new Float32Array(lights.length * 4), av = new Float32Array(lights.length * 4), spots = lights.map(l => { const x = l.kind < 2 ? l.dir : rightOf(l.dir), y = l.kind < 2 ? [0, 0, 0] : cross(l.dir, x), o = []; for (let i = -2; i < 3; i++) for (let j = l.kind < 2 ? 0 : -2; j < (l.kind < 2 ? 1 : 3); j++) o.push(sub(mad(mad(l.c, x, l.half * i * 0.48), y, l.size * j * 0.48), cap)); return o; });
+  const avg = l => l.kind === 3 ? l.col.map((v, i) => v * pics.avg[l.id][i]) : l.col, lum = c => 0.21 * c[0] + 0.72 * c[1] + 0.07 * c[2], cls = new Float32Array(lights.length * 4), clsOld = cls, clsNew = new Float32Array(lights.length * 4), av = new Float32Array(lights.length * 4), spots = lights.map(l => { const x = l.kind < 2 ? l.dir : rightOf(l.dir), y = l.kind < 2 ? [0, 0, 0] : cross(l.dir, x), o = []; for (let i = -2; i < 3; i++) for (let j = l.kind < 2 ? 0 : -2; j < (l.kind < 2 ? 1 : 3); j++) o.push(sub(mad(mad(l.c, x, l.half * i * 0.48), y, l.size * j * 0.48), cap)); return o; });
   await clock('灯の下調べ', () => {
     lights.forEach((l, i) => { av.set(avg(l).map(v => v * 0.45), i * 4); const back = l.kind > 1 && dot(sub(cap, l.c), l.dir) <= 0; const seen = back || i >= nFixed ? 0 : spots[i].filter(v => { const d = len(v); return !hitBoxes(boxes, cap, norm(v), d - 0.12); }).length / spots[i].length; cls[i * 4] = -1; cls[i * 4 + 1] = lum(avg(l)); cls[i * 4 + 2] = seen; });
+    for (const [cls, k, all] of [[clsOld, opt.layers, false], [clsNew, 4, true]]) {
+    if (all) { cls.set(clsOld); for (let i = nFixed; i < lights.length; i++) cls[i * 4 + 2] = 1; for (let i = 0; i < lights.length; i++) cls[i * 4] = -1; }   // 軽い版では、宙に浮く灯も番号の絵に入れる
     const dirs = spots.map(s => s.map(norm)), done = [], pow = i => cls[i * 4 + 1] * lights[i].half * lights[i].size / dot(spots[i][0], spots[i][0]);
     // 撮影点から見えない灯も、ステージの床のどこかから見えるなら番号を残す (見えるかどうかは実行時の追跡が決める)
     const stage = [[-7, -4], [0, -5], [7, -4], [-7, 4], [0, 4], [7, 4], [-3.5, 0], [3.5, 0]].map(([x, z]) => opt.scene === 2 ? [x * 0.5, 0.05, z * 1.6 - 24] : [x, 0.05, z]), peek = i => opt.hidden && i < nFixed && stage.some(p => (lights[i].kind < 2 || dot(sub(p, lights[i].c), lights[i].dir) > 0) && spots[i].some((v, k) => { if (k % 3) return false; const w = sub(mad(v, cap, 1), p), d = len(w); return !hitBoxes(boxes, p, norm(w), d - 0.12); }));
-    lights.map((_, i) => i).filter(i => cls[i * 4 + 2] > 0 || peek(i)).sort((a, b) => pow(b) - pow(a)).forEach(i => { const w = new Float64Array(opt.layers); for (const j of done) { let m = -1; for (const p of dirs[i]) for (const q of dirs[j]) { const d = p[0] * q[0] + p[1] * q[1] + p[2] * q[2]; if (d > m) m = d; } const a = Math.acos(Math.min(1, m)); if (a < 0.6) w[cls[j * 4]] += Math.sqrt(pow(j)) / (a + 0.02) ** 1.5; } let k = 0; for (let c = 1; c < opt.layers; c++) if (w[c] < w[k]) k = c; cls[i * 4] = k; done.push(i); });
+    lights.map((_, i) => i).filter(i => cls[i * 4 + 2] > 0 || peek(i)).sort((a, b) => pow(b) - pow(a)).forEach(i => { const w = new Float64Array(k); for (const j of done) { let m = -1; for (const p of dirs[i]) for (const q of dirs[j]) { const d = p[0] * q[0] + p[1] * q[1] + p[2] * q[2]; if (d > m) m = d; } const a = Math.acos(Math.min(1, m)); if (a < 0.6) w[cls[j * 4]] += Math.sqrt(pow(j)) / (a + 0.02) ** 1.5; } let m = 0; for (let c = 1; c < k; c++) if (w[c] < w[m]) m = c; cls[i * 4] = m; done.push(i); });
+    }
   });
   const clsB = mk(cls.byteLength, U.STORAGE, cls), avB = mk(av.byteLength, U.STORAGE, av);
   await clock('街の広がる光', async () => {
@@ -58,20 +62,28 @@ export async function bake(dev, src, opt, uni, say) {
     for (let y = 0; y < res; y += tile) { const e = dev.createCommandEncoder(), p = e.beginRenderPass({ colorAttachments: [{ view, loadOp: y ? 'load' : 'clear', storeOp: 'store' }] }); p.setPipeline(pipes[kind]); p.setBindGroup(0, main0); p.setBindGroup(1, b); p.setBindGroup(2, geo); p.setScissorRect(0, y, res, Math.min(tile, res - y)); p.draw(3); p.end(); dev.queue.submit([e.finish()]); if (res > 512) await dev.queue.onSubmittedWorkDone(); }
   }
   const mipM = dev.createShaderModule({ code: src.mip }), mipP = await dev.createRenderPipelineAsync({ layout: 'auto', vertex: { module: mipM }, fragment: { module: mipM, targets: [{ format: colF }] } });
+  // 軽い版の奥行き: 横幅が 1 画素ほどしかない手前の物 (細い柱など) を消す。床に映ってもぼけに埋もれるのに、残すと黒い筋になる
+  async function slim(from, to, n) {
+    const w = opt.fThin * n / 64 | 0, bpr = Math.ceil(n * 4 / 256) * 256, b = dev.createBuffer({ size: bpr * n * 6, usage: U.MAP_READ | U.COPY_DST }), e = dev.createCommandEncoder(); e.copyTextureToBuffer({ texture: from }, { buffer: b, bytesPerRow: bpr, rowsPerImage: n }, [n, n, 6]); dev.queue.submit([e.finish()]); await b.mapAsync(1);
+    const a = new Float32Array(b.getMappedRange()), k = bpr / 4, pass = (s, f) => { const o = new Float32Array(s.length); for (let y = 0; y < n * 6; y++) for (let x = 0; x < n; x++) { let m = s[y * k + x]; for (let i = Math.max(0, x - w); i <= Math.min(n - 1, x + w); i++) m = f(m, s[y * k + i]); o[y * k + x] = m; } return o; };
+    dev.queue.writeTexture({ texture: to }, pass(pass(a, Math.min), Math.max), { bytesPerRow: bpr, rowsPerImage: n }, [n, n, 6]); b.destroy();
+  }
   function mips(tex) { const e = dev.createCommandEncoder(); for (let z = 0; z < tex.depthOrArrayLayers; z++) for (let m = 1; m < tex.mipLevelCount; m++) { const v = l => tex.createView({ dimension: '2d', baseArrayLayer: z, arrayLayerCount: 1, baseMipLevel: l, mipLevelCount: 1 }), p = e.beginRenderPass({ colorAttachments: [{ view: v(m), loadOp: 'clear', storeOp: 'store' }] }); p.setPipeline(mipP); p.setBindGroup(0, dev.createBindGroup({ layout: mipP.getBindGroupLayout(0), entries: [{ binding: 0, resource: v(m - 1) }, { binding: 1, resource: smp }] })); p.draw(3); p.end(); } dev.queue.submit([e.finish()]); }
   const lv = n => Math.max(1, Math.log2(n) - 2), out = {};
   await clock('色の撮影', async () => { out.color = arr(opt.colorRes, 6, colF, lv(opt.colorRes)); for (let f = 0; f < 6; f++) await shoot('color', out.color, f, 0, f, 16, 0); mips(out.color); });
   await clock('暗い面の撮影', async () => { out.dim = arr(opt.dimRes, 6, colF, lv(opt.dimRes)); for (let f = 0; f < 6; f++) await shoot('dim', out.dim, f, 0, f, 16, 0); mips(out.dim); });
   await clock('番号の撮影', async () => { out.ids = arr(opt.idRes, 6 * opt.layers, 'rgba8unorm', lv(opt.idRes)); for (let c = 0; c < opt.layers; c++) for (let f = 0; f < 6; f++) for (let m = 0; m < out.ids.mipLevelCount; m++) await shoot('ids', out.ids, f + 6 * c, m, f, 1, c); });
   await clock('奥行きと円錐', async () => {
-    const n = opt.depthRes, d = arr(n, 6, 'r32float', 1); for (let f = 0; f < 6; f++) await shoot('depth', d, f, 0, f, 1, 0); out.depth = d; const cone = () => dev.createTexture({ size: [n, n, 6], format: 'rgba16float', usage: T.TEXTURE_BINDING | T.STORAGE_BINDING | T.COPY_SRC }), raw = cone(), none = dev.createTexture({ size: [1, 1, 6], format: 'rgba16float', usage: T.TEXTURE_BINDING }); out.cone = cone();
+    const n = opt.depthRes, d = arr(n, 6, 'r32float', 1); for (let f = 0; f < 6; f++) await shoot('depth', d, f, 0, f, 1, 0); out.depth = d; const cone = () => dev.createTexture({ size: [n, n, 6], format: 'rgba16float', usage: T.TEXTURE_BINDING | T.STORAGE_BINDING | T.COPY_SRC }), none = dev.createTexture({ size: [1, 1, 6], format: 'rgba16float', usage: T.TEXTURE_BINDING }); out.cone = cone(); out.slim = cone(); const d2 = arr(n, 6, 'r32float', 1, T.COPY_DST); await slim(d, d2, n);
     const mod = dev.createShaderModule({ code: src.cone }), rows = Math.max(8, Math.floor(8192 / n) * 2 & ~7), v = t => t.createView({ dimension: '2d-array' });
-    for (const [entryPoint, from, to] of [['main', none, raw], ['shrink', raw, out.cone]]) {
+    for (const [d_, dst] of [[d, out.cone], [d2, out.slim]]) { const raw = cone(); for (const [entryPoint, from, to] of [['main', none, raw], ['shrink', raw, dst]]) {
       const p = await dev.createComputePipelineAsync({ layout: pl(L.cone), compute: { module: mod, entryPoint } });
-      for (let f = 0; f < 6; f++) for (let y = 0; y < n; y += rows) { const b = dev.createBindGroup({ layout: L.cone, entries: [{ binding: 0, resource: v(d) }, { binding: 1, resource: v(to) }, { binding: 2, resource: { buffer: mk(16, U.UNIFORM, new Uint32Array([f, y, 96, 0])) } }, { binding: 3, resource: v(from) }] }), e = dev.createCommandEncoder(), c = e.beginComputePass(); c.setPipeline(p); c.setBindGroup(0, b); c.dispatchWorkgroups(n / 8, rows / 8); c.end(); dev.queue.submit([e.finish()]); if (y % (rows * 4) === 0) await dev.queue.onSubmittedWorkDone(); }
-    } raw.destroy(); none.destroy();
+      for (let f = 0; f < 6; f++) for (let y = 0; y < n; y += rows) { const b = dev.createBindGroup({ layout: L.cone, entries: [{ binding: 0, resource: v(d_) }, { binding: 1, resource: v(to) }, { binding: 2, resource: { buffer: mk(16, U.UNIFORM, new Uint32Array([f, y, 96, 0])) } }, { binding: 3, resource: v(from) }] }), e = dev.createCommandEncoder(), c = e.beginComputePass(); c.setPipeline(p); c.setBindGroup(0, b); c.dispatchWorkgroups(n / 8, rows / 8); c.end(); dev.queue.submit([e.finish()]); if (y % (rows * 4) === 0) await dev.queue.onSubmittedWorkDone(); }
+    } raw.destroy(); } none.destroy(); d2.destroy();
   });
+  const mapsOf = c => dev.createBindGroup({ layout: L.maps, entries: [c, out.color, out.ids, out.dim].map((t, binding) => ({ binding, resource: t.createView({ dimension: '2d-array' }) })) });
+  const fast = await clock('軽い版の番号', () => buildFast({ dev, src, opt, L, lights, nFixed, cls: clsNew, main0, geo, pl }));
   const maps = dev.createBindGroup({ layout: L.maps, entries: [out.cone, out.color, out.ids, out.dim].map((t, binding) => ({ binding, resource: t.createView({ dimension: '2d-array' }) })) });
-  const bytes = (t, bpp) => { let s = 0; for (let m = 0; m < t.mipLevelCount; m++) s += (t.width >> m) ** 2 * t.depthOrArrayLayers * bpp; return s / 1048576; }, mem = { color: bytes(out.color, colF === 'rgba16float' ? 8 : 4), ids: bytes(out.ids, 4), dim: bytes(out.dim, 4), cone: bytes(out.cone, 4), signs: N * N * 4 * 1.333 * IMAGES * 2 / 1048576, table: lights.length * 32 / 1048576 };
-  return { L, main0, maps, geo, ub, cb, smp, pl, lights, boxes, nFixed, free: free.length, cls, zn, mem, log, writeLights, out, signs, lightTex, irr, dispose() { for (const t of [...Object.values(out), signs, lightTex, ...irr]) t.destroy(); } };
+  const bytes = (t, bpp) => { let s = 0; for (let m = 0; m < t.mipLevelCount; m++) s += (t.width >> m) ** 2 * t.depthOrArrayLayers * bpp; return s / 1048576; }, mem = { color: bytes(out.color, colF === 'rgba16float' ? 8 : 4), ids: bytes(out.ids, 4), dim: bytes(out.dim, 4), cone: bytes(out.cone, 4), signs: N * N * 4 * 1.333 * pics.layers.length / 1048576, table: lights.length * 32 / 1048576 };
+  return { L, main0, maps, geo, ub, cb, smp, pl, lights, boxes, nFixed, free: free.length, cls, zn, mem, log, writeLights(f) { writeLights(f); fast.write(f); }, fast: Object.assign(fast, { maps: mapsOf(out.slim) }), out, signs, lightTex, irr, dispose() { fast.dispose(); for (const t of [...Object.values(out), signs, lightTex, ...irr]) t.destroy(); } };
 }

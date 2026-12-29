@@ -9,8 +9,8 @@ async def main(q=''):
         for n, o in COMBOS:
             t = [0] * 5
             for c in CAMS.values():
-                r = await p.evaluate(f'(async()=>{{const k={{...app.opt}};await run(1,{json.dumps({**o, "a": 6})},{json.dumps({**BASE, **c})});const g=await app.grab();Object.assign(app.opt,k);const r=[0,0,0,0,0,0];for(let i=0;i<g.w*g.h;i++){{if(g.city[i*4+3]>.01)continue;r[5]++;for(let j=0;j<4;j++)r[j]+=g.floor[i*4+j];if(!g.floor[i*4+3])r[4]+=g.floor[i*4+1]}}return [r[1]/r[5],r[0]/r[5],r[2]/r[5],r[3]/r[5],r[4]/(r[5]-r[3])]}})()')
+                r = await p.evaluate(f'(async()=>{{const k={{...app.opt}};await run(1,{json.dumps({**o, "a": 9})},{json.dumps({**BASE, **c})});const g=await app.grab();Object.assign(app.opt,k);const r=[0,0,0,0,0,0];for(let i=0;i<g.w*g.h;i++){{if(g.city[i*4+3]>.01)continue;r[5]++;for(let j=0;j<4;j++)r[j]+=g.floor[i*4+j];if(!g.floor[i*4+3])r[4]+=g.floor[i*4+1]}}return [r[1]/r[5],r[0]/r[5],r[2]/r[5],r[3]/r[5],r[4]/(r[5]-r[3])]}})()')
                 t = [a + b / len(CAMS) for a, b in zip(t, r)]
             print(n, '|', ' | '.join(f'{v*100:.1f}%' for v in t))
-        await p.evaluate(f'run(1,{{a:6}},{json.dumps(BASE)})'); await save(p, f'{ROOT}/work/hits.png'); print(await p.evaluate('app.errors.slice(0,2)'))
+        await p.evaluate(f'run(1,{{a:9}},{json.dumps(BASE)})'); await save(p, f'{ROOT}/work/hits.png'); print(await p.evaluate('app.errors.slice(0,2)'))
 if __name__ == '__main__': asyncio.run(main(*sys.argv[1:]))

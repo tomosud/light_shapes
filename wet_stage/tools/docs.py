@@ -55,7 +55,7 @@ async def main(which):
                 out(grid(ims, 2), 'cameras', 2000)
             if 'debug' in big:
                 ims = [label(await shot(p, dict(a=4, rough=.1, view=v, chars=False), {}), t, 30) for v, t in ((0, '反射の仕上がり'), (1, 'RG: 灯の番号 (番号ごとに色分け)'), (4, 'B: 境界のマスク (白 = 撮影点から見える)'), (2, '追跡した距離 (黒いほど遠い)'), (3, '歩数 (40 歩で白)'))]
-                ims.append(label(await shot(p, dict(a=6, view=0, chars=False, bloom=False, gain=.9), {}, 1), '追跡の正誤 (緑 = 正しい位置, 赤 = 手前, 青 = 奥へ抜けた)', 28)); await p.evaluate('Object.assign(app.opt,{chars:true,bloom:true,gain:1.1,view:0})'); out(grid(ims, 2), 'debug', 2400)
+                ims.append(label(await shot(p, dict(a=9, view=0, chars=False, bloom=False, gain=.9), {}, 1), '追跡の正誤 (緑 = 正しい位置, 赤 = 手前, 青 = 奥へ抜けた)', 28)); await p.evaluate('Object.assign(app.opt,{chars:true,bloom:true,gain:1.1,view:0})'); out(grid(ims, 2), 'debug', 2400)
             if 'signs' in big:
                 await p.evaluate('app.clock=9'); ims = [label(await shot(p, dict(a=a, rough=.1, anim=True), {}, 24), N[a] + ('  ※床だけ古い看板のまま' if a == 3 else '  表の書き換えだけ'), 30) for a in (3, 4)]; await p.evaluate('app.opt.anim=false'); await p.evaluate('run(1)'); out(grid(ims, 2), 'signs', 2400)
             if 'hidden' in big:

@@ -10,6 +10,7 @@ override LOST: bool = true; // 光線が物の裏へ入ったまま出てこな�
 override VIS: i32 = 1;      // 灯が見えるかの決め方: 0 マスク B, 1 追跡した距離, 2 両方の大きい方, 3 両方を掛ける
 override VIEW: i32 = 0;     // 1 番号, 2 奥行き, 3 歩数, 4 マスク, 5 読み取り回数
 override BIN: i32 = 5;      // 当たった後の二分探索
+override STEPS: u32 = 0u;    // 歩数の上限 (0 = 画面の設定に従う)
 override THIN: bool = true; // 薄い物の裏を通す
 @group(1) @binding(0) var coneTex: texture_2d_array<f32>;    // r = zn/z, g = 緩い円錐, b = 安全な円錐 (比較用)
 @group(1) @binding(1) var colorTex: texture_2d_array<f32>;   // 1 段目の色 (粗さ用のミップつき)
@@ -27,7 +28,7 @@ fn lim(v: f32, dv: f32) -> f32 { return select(1e9, max(v, 0.0) / -dv, dv < -1e-
 fn prj(q: vec3f) -> vec3f { return vec3f(q.xy, U.cap.w) / max(q.z, 1e-6); }
 // 1 面の中では (横, 縦, 1/奥行き) で考えると直線は直線のまま。普通の高さマップと同じ円錐の歩き方がそのまま使える
 fn traceMap(P: vec3f, d: vec3f) -> Hit {
-  lostNow = false; let o = P - U.cap.xyz; let zn = U.cap.w; var t = 0.0; var n = 0u; let maxN = u32(U.opt.x); let px = 2.0 * FACE_M / f32(textureDimensions(coneTex).x);
+  lostNow = false; let o = P - U.cap.xyz; let zn = U.cap.w; var t = 0.0; var n = 0u; let maxN = select(u32(U.opt.x), STEPS, STEPS > 0u); let px = 2.0 * FACE_M / f32(textureDimensions(coneTex).x);
   var under = false; var near = Hit(0u, vec2f(0.0), -1.0, 1.0); var gapBest = 1e9; var last = Hit(faceOf(d), vec2f(0.0), 1e6, 1e6);
   for (var fi = 0; fi < 5; fi++) {
     var p = o + d * t; let m = max(abs(p.x), max(abs(p.y), abs(p.z)));
@@ -138,11 +139,12 @@ fn reflection(s: Surf, l: Lobe) -> Refl {
   if (VIEW == 3) { o.dbg = vec3f(f32(steps) / f32(TAPS) / 40.0); } if (VIEW == 5) { o.dbg = vec3f(f32(steps + reads) / 200.0); } if (VIEW == 6) { o.dbg = vec3f(f32(solved) / 20.0); }
   o.c = col; return o;
 }
+override SLIM_R: f32 = 0.0; override SLIM_A: f32 = 0.0; override SLIM_B: f32 = 0.0; override SPILL: f32 = 3.0;   // 人物の囲い: 0 = 球, それ以外 = 縦の柱 (半径と、腰からの下端・上端)。SPILL = ぼけの幅の何倍まで見るか
 // 床に映る人物。反射のぼけの中で、カプセルが占める割合を式で出す (幅の決まった帯が GGX の裾で隠す割合)
 fn people(s: Surf, l: Lobe, back: vec3f) -> vec3f {
   var c = back; let n = min(u32(U.opt2.x), 40u);
   for (var g = 0u; g < 2u; g++) {
-    let w = u32(U.opt2.x) / 2u; let ctr = chars[g * w * 3u].xyz + vec3f(0.0, -0.05, 0.0); let v = ctr - s.P; let far = length(cross(v, l.z)); if (dot(v, l.z) < -1.1 || far > 1.15 + length(v) / l.sx * 3.0) { continue; }
+    let w = u32(U.opt2.x) / 2u; let ctr = chars[g * w * 3u].xyz + vec3f(0.0, -0.05, 0.0); let v = ctr - s.P; let up = select(0.0, clamp((dot(v, l.z) * l.z.y - v.y) / max(1.0 - l.z.y * l.z.y, 1e-3), SLIM_A, SLIM_B), SLIM_R > 0.0); let far = length(cross(v + vec3f(0.0, up, 0.0), l.z)); if (dot(v, l.z) < -1.1 || far > select(1.15, SLIM_R, SLIM_R > 0.0) + length(v) / l.sx * SPILL) { continue; }
     for (var i = g * w; i < min((g + 1u) * w, n); i++) {
       if (WET && i32(i) == ownPart) { continue; } let A = chars[i * 3u]; let B = chars[i * 3u + 1u].xyz; let a = A.xyz - s.P; let ax = B - A.xyz; let b2 = dot(ax, ax); let bd = dot(ax, l.z); let den = max(b2 - bd * bd, 1e-6);
       let k = saturate((dot(a, l.z) * bd - dot(a, ax)) / den); let X = a + ax * k; let z = dot(X, l.z); if (z <= A.w * 0.5) { continue; }

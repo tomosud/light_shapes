@@ -42,9 +42,9 @@ function tall(a, n, d) { const o = new Float32Array(a.length), K = [1 / 16, 4 / 
 const enc = Uint8Array.from({ length: 4096 }, (_, i) => Math.round(255 * (i / 4095) ** (1 / 2.2)));
 const bytes = (a, n) => { const b = new Uint8Array(n * n * 4); for (let i = 0; i < n * n; i++) { for (let k = 0; k < 3; k++) b[i * 4 + k] = enc[Math.round(4095 * Math.min(1, a[i * 3 + k]))]; b[i * 4 + 3] = 255; } return b; };
 // 返り値: layers[絵 + IMAGES*(縦伸ばし)][段]、avg[絵] = 平均の明るさ (rgb)
-export function signMips() {
+export function signMips(extra = []) {   // extra = 最後に足す絵 (縦伸ばしの分だけ)
   const cv = new OffscreenCanvas(N, N), c = cv.getContext('2d', { willReadFrequently: true }), flat = [], tallL = [], avg = [];
-  for (const f of DRAW) {
+  for (const f of [...DRAW, ...extra]) {
     c.clearRect(0, 0, N, N); f(c); const px = c.getImageData(0, 0, N, N).data; let n = N, cur = new Float32Array(N * N * 3); const a = [], b = [];
     for (let i = 0; i < N * N; i++) for (let k = 0; k < 3; k++) cur[i * 3 + k] = lin[px[i * 4 + k]];
     for (;;) {
@@ -56,5 +56,5 @@ export function signMips() {
     }
     avg.push([...cur]); flat.push(a); tallL.push(b);
   }
-  return { size: N, layers: [...flat, ...tallL], avg };
+  return { size: N, layers: [...flat.slice(0, DRAW.length), ...tallL], avg };
 }

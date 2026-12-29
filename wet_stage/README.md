@@ -27,6 +27,7 @@
 | **2・3 段目: 番号を追跡 (既定)** | **1.42 ms** | 109 | **22.5 dB** | **25%** |
 
 - 床以外の面も濡らすと、合わせて 1.97 ms。
+- **「軽い版」に切り替えると、床だけ 0.24 ms、全部で 0.37 ms** (約 5 倍軽い。20.3 dB)。番号は RGBA 1 枚、追うのは 1 本、灯の式は 1 種類。見た目は少し変わるので既定にはしていない。作り・内訳・違いは [docs/cost.md](docs/cost.md)。
 - 効いた所: 絵の伸びが消える、点の列や看板の字が形のまま映る、看板を差し替えても表の書き換えだけで済む、絵が小さくてよい (反射用は約 1.1 MB。ほかに看板の絵 53 MB)。
 - 効かない所: 撮影点から隠れた所 (車の陰・柱の足元。床の反射先の 8.2%)、撮影点から 20 m 以上離れた床 (64 画素では灯が抜ける)、縁に沿って残る線。1 枚だけの番号の絵 (最初の案の形) は 18.4 dB で、色の方式に負ける。
 
@@ -104,16 +105,17 @@ GPU 時間は timestamp の中央値。測っている間、別のアプリも G
 - 未確認: UE での命令の数、ほかの反射 (Lumen・反射キャプチャー) との二重取り、動く物の履歴。
 
 ## フォルダー
-`src/` 本体 (`reflect.wgsl` が提案の中身、`truth.wgsl` `wettruth.wgsl` が正解、`bake.js` が読み込み時の支度) / `tools/` 測定と撮影 (Python の playwright と Chrome が要る) / `docs/` 画像と動画 / 引継ぎは `HANDOVER.md`
+`src/` 本体 (`reflect.wgsl` が提案の中身、`fast.wgsl` `fastfloor.wgsl` `fastwet.wgsl` `fastbake.wgsl` `fast.js` が軽い版、`truth.wgsl` `wettruth.wgsl` が正解、`bake.js` が読み込み時の支度) / `tools/` 測定と撮影 (Python の playwright と Chrome が要る) / `docs/` 画像と動画 / 引継ぎは `HANDOVER.md`
 
 ```
 python tools/measure.py                 # 床の、正解との差
 python tools/wet.py                     # 床以外の、正解との差
-python tools/ms.py                      # GPU 時間と読み取り回数
+python tools/bench.py                   # GPU 時間を細かく測る (内訳・軽い版・床以外。約 3 分)
+python tools/ms.py                      # GPU 時間と読み取り回数 (画面の ms と同じ測り方)
 python tools/hits.py                    # 追跡が正しい位置に当たった割合
 python tools/flicker.py                 # カメラを少し動かしたときの跳ね
 python tools/stretch.py / lowres.py     # 絵の伸び、解像度を下げたとき
 python tools/docs.py                    # docs の画像と動画
 python tools/spec_img.py / spec_svg.py  # 仕様書の図
-python tools/spec_pdf.py                # 仕様書を PDF にする (docs/spec.pdf。git には入れない)
+python tools/spec_pdf.py [spec | cost]  # 仕様書・負荷の報告を PDF にする (git には入れない)
 ```
