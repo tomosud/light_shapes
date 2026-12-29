@@ -15,10 +15,14 @@ button[aria-pressed=true]{background:#ffc46b;color:#1a1206;border-color:#ffc46b}
 #panel{z-index:2}#ms{pointer-events:none;right:12px;top:12px;padding:8px 12px;margin:0;display:grid;grid-template-columns:auto auto;gap:1px 14px;font-variant-numeric:tabular-nums}#ms dd{margin:0;text-align:right}
 #status{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);margin:0;padding:12px 18px;background:#101319;border:1px solid #2b313c;border-radius:8px;max-width:80vw}
 #cut{position:fixed;top:0;bottom:0;width:1px;background:#ffc46b;pointer-events:none}#tags b{position:fixed;font-weight:600;background:#101319d0;padding:2px 8px;border-radius:4px;pointer-events:none}@media (max-width:760px){#panel{max-width:calc(100% - 24px)}#ms{font-size:11px;padding:4px 8px}}#cut b{position:absolute;bottom:14px;white-space:nowrap;font-weight:600;background:#101319d0;padding:2px 8px;border-radius:4px}#la{right:8px}#lb{left:8px}
+#tex{position:fixed;z-index:3;right:12px;top:172px;bottom:12px;width:min(48vw,960px);background:#101319f4;border:1px solid #2b313c;border-radius:8px;padding:10px 12px;display:flex;flex-direction:column;gap:6px}#tex.wide{left:348px;top:12px;width:auto}
+#tex .info,#tex .px{margin:0;color:#a9adb5}#tex b{color:#ffe2b0;font-weight:600}#tex .tools{display:flex;flex-wrap:wrap;gap:4px 14px;align-items:center}#tex .tools button,#tex .tabs button{flex:0 0 auto;min-height:26px}#tex .segs{align-items:center}#tex .slide{display:flex;gap:6px;align-items:center}#tex .slide input{width:130px;accent-color:#ffc46b}
+#tex .stage{position:relative;flex:1 1 0;min-height:120px;overflow:hidden;border:1px solid #2b313c;border-radius:5px}#tex .stage canvas{position:absolute}#tex .stage canvas+canvas{cursor:crosshair}#tex .px{min-height:5em;font-variant-numeric:tabular-nums;border-top:1px solid #2b313c;padding-top:4px}#tex .pick{min-height:3.2em}#tex .px i{display:inline-block;width:11px;height:11px;border-radius:2px;margin-right:5px;vertical-align:-1px}#tex em{font-style:normal;color:#000;border-radius:3px;padding:0 5px;margin:0 4px 0 6px}
+#dot{position:fixed;width:16px;height:16px;margin:-8px 0 0 -8px;border:2px solid #fff;border-radius:50%;box-shadow:0 0 0 2px #000,inset 0 0 0 1px #000;pointer-events:none}@media (max-width:1099px){#tex{left:12px;width:auto;top:42%}#tex.wide{left:12px;top:12px}}
 </style></head><body>
 <canvas id="view" tabindex="0" aria-label="濡れたステージ"></canvas>
 <section id="panel" aria-label="設定"><header><h1>濡れたステージの反射</h1><button id="fold" type="button">閉じる</button></header>
-<p>ドラッグで見回す、ホイールで寄る、Shift＋ドラッグか WASD で動く。比べる線もドラッグできます。</p><div id="controls"></div><div class="row segs"><button id="reset" type="button">設定を最初に戻す</button></div></section>
+<p>ドラッグで見回す、ホイールで寄る、Shift＋ドラッグか WASD で動く。比べる線もドラッグできます。</p><div class="row segs"><button id="texbtn" type="button" aria-pressed="false">使っている絵を見る</button></div><div id="controls"></div><div class="row segs"><button id="reset" type="button">設定を最初に戻す</button></div></section>
 <dl id="ms"></dl><div id="cut" hidden><b id="la"></b><b id="lb"></b></div><div id="tags"></div><p id="status">読み込み中…</p>
 <script type="module" src="src/main.js"></script>
 </body></html>
