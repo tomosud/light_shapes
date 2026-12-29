@@ -17,7 +17,7 @@ async def page(query='', size=(1600, 900), ui=False):
             seen = []
             p.on('console', lambda m: (seen.append(1), print('[console]', m.type, m.text[:1500])) if m.type in ('error', 'warning') and 'powerPreference' not in m.text and len(seen) < 6 else None)
             p.on('pageerror', lambda e: print('[pageerror]', e))
-            q = ('' if ui else 'noloop=1&ui=0&') + f'size={size[0]}x{size[1]}&{query}'
+            q = ('' if ui else 'noloop=1&ui=0&') + f'a=4&b=6&size={size[0]}x{size[1]}&{query}'   # 測る基準は最高品質 (方式 4)。画面の初期の表示は軽い版
             for i in range(20):
                 try:
                     await p.goto(f'http://127.0.0.1:{port}/?{q}'); break

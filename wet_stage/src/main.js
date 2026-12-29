@@ -2,8 +2,8 @@ import { bake, CAP0 } from './bake.js';
 import { fighters, PARTS, cross, dot, mad, norm } from './scene.js';
 import { TATE } from './signs.js';
 const $ = s => document.querySelector(s), url = new URLSearchParams(location.search), VER = window.VER || '';
-export const MODES = ['反射なし', '無限遠', '箱の補正', '1 段目: 色を追跡', '2・3 段目: 番号を追跡', '正解', '軽い版'];
-const opt = { a: 4, b: 6, cmp: 0, cut: 0.5, rough: 0.1, puddle: 0.6, wet: 0.5, wetTaps: 2, near: 1, wave: 0.35, bump: true, relief: true, chars: true, move: true, cam: 0, taps: 4, multi: true, layers: 4, steps: 24, cone: 1, thin: true, view: 0, colorRes: 64, idRes: 64, depthRes: 64, dimRes: 128, dim: true, anim: true, bloom: true, gain: 1.1, aa: true, rep: 1, thick: 0.3, cb: 1.2, ib: 0.25, bin: 5, raw: false, lost: true, wide: true, behind: true, scene: 0, same: false, vis: 2, cutoff: 0.02, hidden: true, gather: false, fRes: 64, fTall: 1, fThin: 1, fWide: 1, fFree: false, fTake: 3, fWet: 1, fWetSee: 0, fHunt: 3, fTries: 1, fSteps: 12, fBin: 1, fSee: 3, fEach: true, fZig: 0.7, fSharp: 0.5, fSoft: 0, fBlur: 0, fHalf: false, fForm: 3, fDim1: true, fOld: 0, fAll: false, fFix: false, fFine: false, tier: 3, zoneX: 32, zoneY: 24, zoneSide: 4, zoneFar: 12, zoneNear: 4, zoneWall: true, fMelt: 1, zoneDir: 24, zoneRough: 0.12, zoneDry: 2.5, zoneTop: 8, zoneCut: 0.01 };
+export const MODES = ['反射なし', '無限遠', '箱の補正', '1 段目: 色を追跡', '最高品質: 番号を追跡', '正解', '軽い版'];
+const opt = { a: 6, b: 4, cmp: 0, cut: 0.5, rough: 0.1, puddle: 0.6, wet: 0.5, wetTaps: 2, near: 1, wave: 0.35, bump: true, relief: true, chars: true, move: true, cam: 0, taps: 4, multi: true, layers: 4, steps: 24, cone: 1, thin: true, view: 0, colorRes: 64, idRes: 64, depthRes: 64, dimRes: 128, dim: true, anim: true, bloom: true, gain: 1.1, aa: true, rep: 1, thick: 0.3, cb: 1.2, ib: 0.25, bin: 5, raw: false, lost: true, wide: true, behind: true, scene: 0, same: false, vis: 2, cutoff: 0.02, hidden: true, gather: false, fRes: 64, fTall: 1, fThin: 1, fWide: 1, fFree: false, fTake: 3, fWet: 1, fWetSee: 0, fHunt: 3, fTries: 1, fSteps: 12, fBin: 1, fSee: 3, fEach: true, fZig: 0.7, fSharp: 0.5, fSoft: 0, fBlur: 0, fHalf: false, fForm: 3, fDim1: true, fOld: 0, fAll: false, fFix: false, fFine: false, tier: 3, zoneX: 32, zoneY: 24, zoneSide: 4, zoneFar: 12, zoneNear: 4, zoneWall: true, fMelt: 1, zoneDir: 24, zoneRough: 0.12, zoneDry: 2.5, zoneTop: 8, zoneCut: 0.01 };
 const START = { 1: 1, 2: 1, 3: 1 }[url.get('scene')]; if (START) { opt.rough = 0.06; opt.puddle = 1; }
 for (const [k, v] of url) if (k in opt) opt[k] = typeof opt[k] === 'boolean' ? v === '1' : +v;
 const first = { ...opt }, cap = url.get('cap')?.split(',').map(Number) || CAP0, cam = { yaw: 0, pitch: -0.09, dist: 7.2, x: 0, y: 1.0, z: 0, fov: 46 }, cam0 = { ...cam };
@@ -16,9 +16,9 @@ const TIERS = { 3: { TABLE: 1, USE: 7, CORR: 1, FORM: 4, FOLKSET: 0b111111001010
 const PANEL = [
   ['場面', 'scene', SCENES.map((s, i) => [s[0], i]), '後ろの 3 つは、色を写した絵だと伸びたり途切れたりする場面'],
   ['方式', 'a', MODES.map((s, i) => [s, i]), '正解は本物の形で光線を追う絵。止まっている間に重なって、数秒でなめらかになる'], ['比べ方', 'cmp', [['1 つだけ', 0], ['真ん中の線で分ける', 1], ['2 つ並べる', 2], ['正解も並べる', 3]]], ['もう片方の方式', 'b', MODES.map((s, i) => [s, i])],
-  ['軽い版の段階', 'tier', [['高 (7 灯)', 3], ['中 (6 灯)', 2], ['低 (4 灯)', 1], ['前の軽い版', 0]], '高・中・低は、床の場所と反射の向きごとに、効く灯の番号を前もって選んだ表を 1 回読む。最高品質は「2・3 段目: 番号を追跡」'],
+  ['軽い版の段階', 'tier', [['高 (7 灯)', 3], ['中 (6 灯)', 2], ['低 (4 灯)', 1], ['前の軽い版', 0]], '高・中・低は、床の場所と反射の向きごとに、効く灯の番号を前もって選んだ表を 1 回読む。いちばん正確に描くのは、方式の「最高品質」'],
   ['軽い版: 区画の境目を散らす', 'fMelt', [['散らす', 1], ['そのまま', 0]], '高・中・低で、乾いた床に出る四角い模様を消す。切ると、境目がそのまま見える'],
-  ['途中の値を見る', 'view', [['なし', 0], ['番号', 1], ['マスク', 4], ['奥行き', 2], ['歩数', 3], ['読み取り回数', 5], ['解いた灯の数', 6]], '番号・マスクは「2・3 段目」で、歩数は 40 歩で白、読み取りは 200 回、解いた灯は 20 灯で白'],
+  ['途中の値を見る', 'view', [['なし', 0], ['番号', 1], ['マスク', 4], ['奥行き', 2], ['歩数', 3], ['読み取り回数', 5], ['解いた灯の数', 6]], '番号・マスクは「最高品質」で、歩数は 40 歩で白、読み取りは 200 回、解いた灯は 20 灯で白'],
   ['濡れた所の粗さ', 'rough', [0.04, 0.6, 0.01]], ['水たまりの広さ', 'puddle', [0, 1, 0.05]], ['床以外の濡れ具合', 'wet', [0, 1, 0.05], '壁・シャッター・車・人物など。0 で乾いた元の見た目'], ['波の高さ', 'wave', [0, 2, 0.05]], ['細かい凹凸', 'bump', 'check'], ['石畳・点字ブロック・マンホール', 'relief', 'check'],
   ['看板を差し替えて点滅', 'anim', 'check', '番号の方式は表を書き換えるだけで床にも映る。色の方式は撮り直さないと変わらない'], ['人物', 'chars', 'check'], ['人物を動かす', 'move', 'check'],
   ['絵の解像度をまとめて変える', 'all', [64, 128, 256, 512, 1024, 2048].map(v => [v, v]), '色・番号・奥行きを同じ解像度にする'],
