@@ -4,7 +4,7 @@ import asyncio, json, sys
 from shot import *
 CAMS = {'正面': {}, '右の角': dict(x=3, z=-3, yaw=.75, dist=4, pitch=-.05), '人物に寄る': dict(x=-1, y=1.1, yaw=.5, dist=3, pitch=-.05), 'シャッター': dict(x=-4, z=-6, y=1.1, yaw=-.5, dist=3, pitch=0), '後ろを見る': dict(yaw=2.9, dist=5, z=2)}
 BASE = dict(yaw=0, pitch=-.09, dist=7.2, x=0, y=1, z=0)
-JS = '''async(o)=>{const k={...app.opt},K=['colorRes','idRes','depthRes','dimRes','layers'],re=(a,b)=>K.some(n=>a[n]!==b[n]);Object.assign(app.opt,o);if(re(k,app.opt))await app.doBake();await run(12);const s=score(await app.grab(),ref,0,1);const r=re(k,app.opt);Object.assign(app.opt,k);if(r)await app.doBake();return s}'''
+JS = '''async(o)=>{const k={...app.opt},K=app.bench().bakeKeys,re=(a,b)=>K.some(n=>a[n]!==b[n]);Object.assign(app.opt,o);if(re(k,app.opt))await app.doBake();await run(12);const s=score(await app.grab(),ref,0,1);const r=re(k,app.opt);Object.assign(app.opt,k);if(r)await app.doBake();return s}'''
 async def main(conf, q='same=1', frames=400):
     rows = {}
     async with page('move=0&anim=0&' + q, (960, 540)) as p:

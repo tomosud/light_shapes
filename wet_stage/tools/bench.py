@@ -63,7 +63,8 @@ STAGE = [
 NAMES = ['0 床だけ (反射なし)', '1 ＋奥行きを追う (4 本)', '2 ＋暗い面を読む', '3 ＋番号とマスクを読む', '4 ＋灯の表と見積もり', '5 ＋見えるかを調べる', '6 ＋灯の式 (看板の絵なし)', '7 ＋看板の絵を読む', '8 ＋宙に浮く灯の式', '9 ＋宙に浮く灯の隠れ (5 本目)', '10 ＋人物']
 def stages(): return {**{NAMES[0]: dict(opt=dict(a=0))}, **{n: dict(opt=dict(a=4), edit=STAGE, constants=dict(STAGE=i)) for i, n in enumerate(NAMES) if i}, '既定 (手を入れない元のシェーダー)': dict(opt=dict(a=4)), '既定をもう 1 回 (誤差を見る)': dict(opt=dict(a=4))}
 OLD = '既定 (手を入れない元のシェーダー)'
-A4 = dict(a=4); F = dict(a=6)
+A4 = dict(a=4); F = dict(a=6, tier=0)   # 前の軽い版
+TIERS = {'最高': A4, '前の軽い版': F, '高': dict(a=6, tier=3), '中': dict(a=6, tier=2), '低': dict(a=6, tier=1)}
 K = lambda **c: dict(opt=F, constants=c)
 FAST = {'元の版': dict(opt=A4), '軽い版 (既定 3 点)': dict(opt=F), '同じ物をもう 1 回 (誤差を見る)': dict(opt=F), '人物の映り込みを抜く': K(FOLK=0), '灯の式を抜く': dict(opt=F, edit=[['fast', 'if (got[k][c] != 0u)', 'if (got[k][c] == 999u)']]), '看板の絵を読まない': dict(opt=F, edit=[['fast', '  return g.rgb * textureSampleLevel(', '  if (true) { return g.rgb * (got * see); }\n  return g.rgb * textureSampleLevel(']]),
         '隠れを調べない': dict(opt={**F, 'fSee': 0}), '暗い面を抜く': K(DIM=0), '奥行きを追わない (箱で代用)': dict(opt={**F, 'fHunt': 0}), '床だけ (反射なし・粗い格子)': dict(opt=dict(a=0), grid=4),
@@ -71,7 +72,7 @@ FAST = {'元の版': dict(opt=A4), '軽い版 (既定 3 点)': dict(opt=F), '同
 IDFIX = ['reflect', 'for (var j = 0u; j < nc * 4u; j++) { let k', 'for (var c = 0u; c < 4u; c++) { ids4[c] = vec4u(1u + c * 2u, 2u + c * 2u, 0u, 0u); }\n    for (var j = 0u; j < nc * 4u; j++) { let k']
 PARTS = {'元の版': dict(opt=A4), '床の格子を 1/2 に粗く': dict(opt=A4, grid=2), '床の格子を 1/4 に': dict(opt=A4, grid=4), '床の格子を 1/10 に': dict(opt=A4, grid=10), '反射なし': dict(opt=dict(a=0)), '反射なし・格子 1/4': dict(opt=dict(a=0), grid=4), '全画素が同じ 8 灯を解く': dict(opt=A4, edit=[IDFIX]), '番号 1 枚だけ読む': dict(opt={**A4, 'layers': 1}),
          '光線 1 本': dict(opt={**A4, 'taps': 1}), '追うのは 1 本 (使い回す)': dict(opt={**A4, 'multi': False}), '使い回す・12 歩・二分 2 回': dict(opt={**A4, 'multi': False, 'steps': 12, 'bin': 2}), '同・格子 1/4': dict(opt={**A4, 'multi': False, 'steps': 12, 'bin': 2}, grid=4)}
-SETS = {'stage': (stages, OLD, {}), 'parts': (lambda: PARTS, '元の版', {}), 'fast': (lambda: FAST, '元の版', dict(cams=('正面', '低い', '見下ろす', '横を見る', '後ろを見る'))),
+SETS = {'tiers': (lambda: {f'{n} {w}': dict(opt=o, **({'wet': True} if w == '全部' else {})) for w in ('床', '全部') for n, o in TIERS.items()}, '最高 床', dict(rounds=60, bake=dict(wet=.5))), 'stage': (stages, OLD, {}), 'parts': (lambda: PARTS, '元の版', {}), 'fast': (lambda: FAST, '元の版', dict(cams=('正面', '低い', '見下ろす', '横を見る', '後ろを見る'))),
         'all': (lambda: {'元の版 床だけ': dict(opt=A4), '元の版 全部': dict(opt=A4, wet=True), '軽い版 床だけ': dict(opt=F), '軽い版 全部': dict(opt=F, wet=True)}, '元の版 全部', dict(bake=dict(wet=.5), cams=('正面', '低い', '見下ろす', '横を見る', '後ろを見る')))}
 if __name__ == '__main__':   # python tools/bench.py [stage 元の版の積み上げ | parts 元の版を変えて見る | fast 軽い版 | all 床以外も]
     for n in sys.argv[1:] or SETS: f, b, k = SETS[n]; print(f'\n#### {n}'); run(f(), b, **k)

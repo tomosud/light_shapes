@@ -28,6 +28,7 @@ fn part(X: vec2f, h: vec2f, w: vec2f, u: vec2f, dot0: f32) -> f32 {   // ぼけ�
   let r = 1.0 + dot(u, u); return p * mix(1.0, clamp(1.2732395 * dot0 * t * sqrt(t) / (w.x * w.y * r * r), 0.0, 4.0), k);
 }
 fn shade(id: u32, P: vec3f, l: Lobe) -> vec3f {
+  if (FORM == 4) { return shade2(id, P, l, l.x * l.sx, l.y * l.sy); }
   let a = textureLoad(rec, vec2u(0u, id), 0); let b = textureLoad(rec, vec2u(1u, id), 0); let e = textureLoad(rec, vec2u(2u, id), 0); let g = textureLoad(rec, vec2u(3u, id), 0);
   let ex = b.xyz; let hs = vec2f(b.w, e.w); let to = a.xyz - P;
   let n = select(e.xyz, normalize(ex * dot(l.z, ex) - l.z), g.w < 0.0); let ey = cross(n, ex);   // 線と点の列は、いつもこちらを向く細い板とみなす
@@ -43,6 +44,71 @@ fn shade(id: u32, P: vec3f, l: Lobe) -> vec3f {
   let m = abs(g.w); let q = clamp(X / hs, vec2f(-1.0), vec2f(1.0)) * vec2f(0.4999, -0.4999) + 0.5;
   if (FIX) { return fix(S0, l, near) * g.rgb * textureSampleLevel(signs, smp, vec2f(fract(q.x * m), q.y), u32(a.w), log2(max(m / (w.x * hs.x) * SHARP * f32(textureDimensions(signs).x), 1.0))).rgb * (got * see); }
   return g.rgb * textureSampleLevel(signs, smp, vec2f(fract(q.x * m), q.y), u32(a.w), log2(max(m / (w.x * hs.x) * SHARP * f32(textureDimensions(signs).x), 1.0))).rgb * (got * see);
+}
+// ---- 床の表の方式。表の 1 画素 = 「床の区画 × 反射の向き」で実際に見えて効く灯の番号 8 つ (効く順、0 = もう無い)。追跡も隠れの判定もしない ----
+@group(3) @binding(2) var zoneTex: texture_2d<u32>;
+override TABLE: bool = false;   // 床を表で解く
+override USE: u32 = 8u;         // 先頭から何灯を解くか (段階の切り替え)
+override CORR: bool = true;     // 小さい灯の補正
+override CELL: u32 = 32u;       // 反射の向きの細かさ (1 区画の一辺の画素数)
+override ZIX: f32 = 32.0; override ZIY: f32 = 24.0; override ZOX: f32 = 4.0; override ZOY: f32 = 12.0;   // 舞台の中の区画の数と、外側 (左・奥) に足した区画の数
+const Z_C = vec2f(0.0, -1.0); const Z_H = vec2f(9.5, 7.5); const Z_OCT = 4.0;   // 細かく分ける範囲の中心と半分の幅。外は、離れるほど広い区画にする (距離が 2 倍になるまでに 4 つ)
+fn cellOf(p: vec2f) -> vec2f { let d = (p - Z_C) / Z_H; let a = abs(d); let n = vec2f(ZIX, ZIY) * 0.5; return vec2f(ZOX, ZOY) + n + select(d * n, sign(d) * (n + log2(max(a, vec2f(1.0))) * Z_OCT), a > vec2f(1.0)); }
+override WALL: bool = true;     // 手前の柱などの縁を、式で解く
+var<private> wallT: f32 = 1e9; var<private> wallK: f32 = 1.0;   // 隠す箱の奥の端までの距離と、その向こうの灯が残る割合
+// 反射のぼけのうち、箱 1 つが占める割合。床から見た箱の左右の端と、上下の端の向きを出し、ぼけの広がりの中の割合に直す
+fn hider(id: u32, P: vec3f, l: Lobe) {
+  let a = textureLoad(rec, vec2u(8u, id), 0); let b = textureLoad(rec, vec2u(9u, id), 0); let ce = max(length(l.z.xz), 0.05); let f = l.z.xz / ce; let g = vec2f(-f.y, f.x); let c = a.xy - P.xz;
+  let sg = vec4f(1.0, 1.0, -1.0, -1.0); let sh = vec4f(1.0, -1.0, 1.0, -1.0); let lat = dot(c, g) + sg * dot(a.zw, g) + sh * dot(b.xy, g); let far = max(dot(c, f) + sg * dot(a.zw, f) + sh * dot(b.xy, f), vec4f(0.05));
+  let r = lat / far; let lo = min(min(r.x, r.y), min(r.z, r.w)); let hi = max(max(r.x, r.y), max(r.z, r.w)); let n = min(min(far.x, far.y), min(far.z, far.w)); let m = max(max(far.x, far.y), max(far.z, far.w));
+  let h = cdf(vec2f(hi, lo) * ce * l.sy); let e = l.z.y / ce; let v = cdf(vec2f((b.w - P.y) / n - e, (b.z - P.y) / m - e) * ce * ce * l.sx); wallT = m / ce; wallK = 1.0 - (h.x - h.y) * (v.x - v.y) * 0.25;
+}
+fn tint(q: f32, m: f32) -> vec3f { let i = u32(q); return vec3f(f32(i & 255u), f32((i >> 8u) & 255u), f32(i >> 16u)) * (m / 255.0); }
+// 灯 1 つ。中心と 2 辺を、ぼけを基準にした座標 (z = 反射の向き、x・y = ぼけの幅で割った向き) へ移し、外積 3 つで板の中の位置と広がりを出す。shade と同じ答えで、表の読みが 1 回少なく、白い灯は絵も読まない
+fn shade2(id: u32, P: vec3f, l: Lobe, Lx: vec3f, Ly: vec3f) -> vec3f {
+  let a = textureLoad(rec, vec2u(5u, id), 0); let b = textureLoad(rec, vec2u(6u, id), 0); let e = textureLoad(rec, vec2u(7u, id), 0); let c = a.xyz - P;
+  let T = vec3f(dot(c, Lx), dot(c, Ly), dot(c, l.z)); let U1 = vec3f(dot(b.xyz, Lx), dot(b.xyz, Ly), dot(b.xyz, l.z)); var U2: vec3f;
+  if (a.w > 0.0) { U2 = vec3f(dot(e.xyz, Lx), dot(e.xyz, Ly), dot(e.xyz, l.z)); } else { let v = vec2f(U1.y / l.sy, -U1.x / l.sx); let g = v * (e.x * inverseSqrt(dot(v, v) + 1e-12)); U2 = vec3f(g.x * l.sx, g.y * l.sy, 0.0); }   // 線と点の列は、いつもこちらを向く細い板
+  let N = cross(U1, U2); let vol = -dot(T, N); if (vol <= 0.0 || N.z > -1e-5) { return vec3f(0.0); }   // 裏から見ている
+  let A = cross(U2, T); let B = cross(T, U1); let iz = 1.0 / N.z; let X = vec2f(A.z, B.z) * iz;   // 反射の線が板のどこを通るか (-1〜1 が板の中)
+  let ga = (A.xy - X.x * N.xy) * iz; let gb = (B.xy - X.y * N.xy) * iz; let w = inverseSqrt(vec2f(dot(ga, ga), dot(gb, gb)) + 1e-12);
+  let s = clamp(X, vec2f(-1.0), vec2f(1.0)); let c2 = cdf((1.0 - X) * w) + cdf((1.0 + X) * w); var got = c2.x * c2.y * 0.25;   // ぼけた円のうち、板に入る割合
+  if (WALL && T.z > wallT) { got *= wallK; } if (got * e.w < 1e-4) { return vec3f(0.0); }
+  if (CORR) {   // ぼけより小さい灯の補正。反射の線が大きい灯の中を通る所ではほぼ 1 倍なので、効く所だけ解く
+    let d = max(abs(X) - 1.0, vec2f(0.0)) * w; let q = 1.0 + d * d; let k = q.x + q.y - 1.0; let D = (k + w.x * w.x) * (k + w.y * w.y);
+    if (k * k > 0.01 * D) { let Q = T + U1 * s.x + U2 * s.y; let nz = max(Q.z, 0.05); let h = nz * nz + dot(Q.xy, Q.xy); let t = q.x * q.y; let den = w.x * w.y * h * h; got *= 1.0 + k * k * (min(1.2732395 * vol * t * sqrt(t) * nz, 4.0 * den) - den) / (den * D); }
+  }
+  let code = u32(abs(a.w)); let img = code & 63u; let m = f32(code >> 6u); if (img == 2u * IMAGES) { got *= min(-l.sx * l.sy * e.x * e.y * iz, 33.0); }   // 玉は、斜めから見ても帯のようには細くならない
+  let col = tint(b.w, e.w) * got; if (img == 2u * IMAGES + 1u) { return col; }
+  return col * textureSampleLevel(signs, smp, vec2f(fract((s.x * 0.4999 + 0.5) * m), 0.5 - 0.4999 * s.y), img, log2(max(m / w.x * SHARP * 512.0, 1.0))).rgb;   // 絵は 512 画素
+}
+// 映り込む人物。reflect.wgsl の people と同じ答えで、外積・正規化・平方根をまとめ、遠い棒を先に捨てる
+fn folk(s: Surf, l: Lobe, back: vec3f) -> vec3f {
+  var c = back; let w = min(u32(U.opt2.x) / 2u, 20u); let Lx = l.x * l.sx; let Ly = l.y * l.sy; let i2 = 1.0 / vec2f(l.sx * l.sx, l.sy * l.sy);
+  for (var g = 0u; g < 2u; g++) {
+    let v = chars[g * w * 3u].xyz + vec3f(0.0, -0.05, 0.0) - s.P; let vz = dot(v, l.z); if (vz < -1.1) { continue; }
+    let up = select(0.0, clamp((vz * l.z.y - v.y) / max(1.0 - l.z.y * l.z.y, 1e-3), SLIM_A, SLIM_B), SLIM_R > 0.0); let u = v + vec3f(0.0, up, 0.0); let uz = dot(u, l.z); let lim = select(1.15, SLIM_R, SLIM_R > 0.0) + length(v) / l.sx * SPILL; if (dot(u, u) - uz * uz > lim * lim) { continue; }
+    for (var j = 0u; j < w; j++) {
+      if (((FOLKSET >> j) & 1u) == 0u) { continue; } let i = (g * w + j) * 3u; let A = chars[i]; let a = A.xyz - s.P; let ax = chars[i + 1u].xyz - A.xyz; let az = dot(a, l.z); let bd = dot(ax, l.z);
+      let k = saturate((az * bd - dot(a, ax)) / max(dot(ax, ax) - bd * bd, 1e-6)); let z = az + bd * k; if (z <= A.w * 0.5) { continue; } let X = a + ax * k; let q = vec2f(dot(X, Lx), dot(X, Ly)); let q2 = dot(q, q); let t = 5.0 * z + A.w * l.sy; if (q2 > t * t) { continue; }
+      let m2 = dot(q * q, i2); let iz = 1.0 / z; let x = sqrt(q2) * iz; let r = A.w * iz * select(l.sy, sqrt(q2 / max(m2, 1e-12)), m2 > 1e-10); let e = vec2f(x + r, x - r); let f = e * inverseSqrt(e * e + 1.0); let cov = 0.5 * (f.x - f.y); if (cov < 0.01) { continue; }
+      let ml = sqrt(m2); let p = min(ml / A.w, 1.0); let N = normalize(-l.z * sqrt(max(1.0 - p * p, 0.05)) - (X - l.z * z) * (p / max(ml, 1e-4))); c = mix(c, chars[i + 2u].rgb * irradiance(s.P + X, N), cov);
+    }
+  }
+  return c;
+}
+fn gleamTable(P: vec3f, l: Lobe) -> vec3f {
+  let cell = vec2u(clamp(cellOf(P.xz), vec2f(0.0), vec2f(textureDimensions(zoneTex) / CELL) - 0.01));   // 床のどの区画か
+  let h = l.z.xz / (abs(l.z.x) + abs(l.z.z) + max(l.z.y, 0.0)); let uv = vec2f(h.x + h.y, h.x - h.y) * 0.5 + 0.5;   // 反射の向き (上半分) → 正方形
+  let ids = textureLoad(zoneTex, cell * CELL + vec2u(clamp(uv * f32(CELL), vec2f(0.0), vec2f(f32(CELL) - 1.0))), 0);
+  let Lx = l.x * l.sx; let Ly = l.y * l.sy; var sum = vec3f(0.0); if (WALL && (ids.a >> 8u) > 0u) { hider(ids.a >> 8u, P, l); }   // 8 つ目の枠は、手前で隠す箱の番号
+  for (var i = 0u; i < min(USE, 7u); i++) { let id = select(ids[i & 3u] & 255u, ids[i & 3u] >> 8u, i > 3u); if (id == 0u) { break; } sum += shade2(id, P, l, Lx, Ly); }
+  for (var i = 0u; i < min(FREE, 8u); i++) { sum += shade2(i + 1u, P, l, Lx, Ly); }   // 宙に浮く灯は、いつも解く
+  if (DIM) {   // 灯でない壁の明るさ。箱との交点の方向で読む
+    let iv = 1.0 / select(l.z, vec3f(1e-9), abs(l.z) < vec3f(1e-9)); let k = max((U.boxA.xyz - P) * iv, (U.boxB.xyz - P) * iv); let t = min(max(min(k.x, min(k.y, k.z)), 0.1), 200.0); let v = P - U.cap.xyz + l.z * t; let f = faceOf(v); let u = toFace(v, f);
+    sum += textureSampleLevel(dimTex, smp, faceUv(u.xy / u.z), f, lodOf(max(1.0 / l.sy, 0.8 / l.sx) * min(t / length(v), 8.0), textureDimensions(dimTex).x, U.opt.z)).rgb * (U.opt2.w / l.gain);
+  }
+  return sum * l.gain;
 }
 fn near(o: vec3f, d: vec3f, t0: f32, n: u32) -> f32 {   // いまの距離の先にある面の奥行きを見て、距離を直す。これを n 回
   var t = t0; for (var i = 0u; i < n; i++) { let v = o + d * t; let f = faceOf(v); let q = toFace(v, f); let D = U.cap.w / max(textureLoad(coneTex, vec2i(faceUv(q.xy / q.z) * f32(textureDimensions(coneTex).x)), f, 0).r, 0.01); t = max(t + (D - q.z) * length(v) / q.z, 0.2); } return min(t, 1e6);

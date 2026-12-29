@@ -8,5 +8,5 @@ const FX = 104u; const FZ = 80u;
   let px = sqrt(length(dpdx(v.P)) * length(dpdy(v.P))); let s = surfaceAt(v.P, px); let base = albedo * irradiance(s.P, s.N); let l = lobeOf(s); let env = envBRDF(s.F0, s.rough, max(dot(s.N, s.V), 0.0));
   let N0 = normalize(cross(dpdy(v.P), dpdx(v.P))); var d = reflect(-s.V, N0 * sign(N0.y)); d = normalize(vec3f(d.x, max(d.y, 0.02), d.z));   // 追うのは、細かい凹凸を除いたなだらかな向き
   if (BLUR > 0.0) { let q = v.pos.xy; rand = vec2f(fract(52.9829189 * fract(dot(q, vec2f(0.06711056, 0.00583715)))), fract(52.9829189 * fract(dot(q, vec2f(0.00583715, 0.06711056))))); }
-  if (FINE) { d = l.z; } S0 = s; var c = gleam(s.P, l, d); if (FOLK) { c = people(s, l, c); } return vec4f(base + c * env, 1.0);
+  if (FINE) { d = l.z; } S0 = s; var c: vec3f; if (TABLE) { c = gleamTable(s.P, l); } else { c = gleam(s.P, l, d); } if (FOLK) { if (TABLE) { c = folk(s, l, c); } else { c = people(s, l, c); } } return vec4f(base + c * env, 1.0);
 }

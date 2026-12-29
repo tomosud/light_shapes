@@ -82,7 +82,7 @@ export async function bake(dev, src, opt, uni, say) {
     } raw.destroy(); } none.destroy(); d2.destroy();
   });
   const mapsOf = c => dev.createBindGroup({ layout: L.maps, entries: [c, out.color, out.ids, out.dim].map((t, binding) => ({ binding, resource: t.createView({ dimension: '2d-array' }) })) });
-  const fast = await clock('軽い版の番号', () => buildFast({ dev, src, opt, L, lights, nFixed, cls: clsNew, main0, geo, pl }));
+  const fast = await clock('軽い版の番号', () => buildFast({ say, boxes: bb.idx.map(j => boxes[j]), dev, src, opt, L, lights, nFixed, cls: clsNew, main0, geo, pl }));
   const maps = dev.createBindGroup({ layout: L.maps, entries: [out.cone, out.color, out.ids, out.dim].map((t, binding) => ({ binding, resource: t.createView({ dimension: '2d-array' }) })) });
   const bytes = (t, bpp) => { let s = 0; for (let m = 0; m < t.mipLevelCount; m++) s += (t.width >> m) ** 2 * t.depthOrArrayLayers * bpp; return s / 1048576; }, mem = { color: bytes(out.color, colF === 'rgba16float' ? 8 : 4), ids: bytes(out.ids, 4), dim: bytes(out.dim, 4), cone: bytes(out.cone, 4), signs: N * N * 4 * 1.333 * pics.layers.length / 1048576, table: lights.length * 32 / 1048576 };
   return { L, main0, maps, geo, ub, cb, smp, pl, lights, boxes, nFixed, free: free.length, cls, zn, mem, log, writeLights(f) { writeLights(f); fast.write(f); }, fast: Object.assign(fast, { maps: mapsOf(out.slim) }), out, signs, lightTex, irr, dispose() { fast.dispose(); for (const t of [...Object.values(out), signs, lightTex, ...irr]) t.destroy(); } };

@@ -7,7 +7,7 @@ CAMS = {'正面': {}, '右へ寄る': dict(x=3.5, yaw=-0.35, dist=6), '左を向
 BASE = dict(yaw=0, pitch=-0.09, dist=7.2, x=0, y=1.0, z=0)
 R = lambda n: dict(colorRes=n, idRes=n, depthRes=n)
 MODES = {'反射なし': dict(a=0), '無限遠': dict(a=1), '箱の補正': dict(a=2), '1 段目 色': dict(a=3), '2・3 段目 番号': dict(a=4), '色 128': dict(a=3, **R(128)), '番号 128': dict(a=4, **R(128)), '色 256': dict(a=3, **R(256)), '番号 256': dict(a=4, **R(256))}
-JS = '''async(o)=>{for(const n in o)if(!(n in app.opt))throw Error('知らない設定: '+n);const k={...app.opt},re=b=>['colorRes','idRes','depthRes','dimRes','layers','hidden','wide','behind','fRes','fTall','fThin','fWide','fFree','fHalf'].some(n=>n in o&&app.opt[n]!==b[n]);const old={...app.opt};Object.assign(app.opt,o);if(re(old))await app.doBake();await run(16);const s=score(await app.grab(),ref);const b=re(k);Object.assign(app.opt,k);if(b)await app.doBake();return s}'''
+JS = '''async(o)=>{for(const n in o)if(!(n in app.opt))throw Error('知らない設定: '+n);const k={...app.opt},re=b=>app.bench().bakeKeys.some(n=>n in o&&app.opt[n]!==b[n]);const old={...app.opt};Object.assign(app.opt,o);if(re(old))await app.doBake();await run(16);const s=score(await app.grab(),ref);const b=re(k);Object.assign(app.opt,k);if(b)await app.doBake();return s}'''
 async def main(conf, cams=None, roughs=None, q='same=1', frames=700):
     cams = {k: v for k, v in CAMS.items() if not cams or k in cams}; roughs = roughs or [0.05, 0.12, 0.25, 0.4]; rows = {}
     async with page('move=0&anim=0&' + q, (960, 540)) as p:

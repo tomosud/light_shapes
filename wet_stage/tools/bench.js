@@ -1,7 +1,7 @@
 // GPU 時間を厳密に測る部品 (tools/bench.py が使う)。床を描く所だけを、毎回順番を変えて、待ちを挟んで測る
 // 案 = { opt: 設定, wet: 床以外も描く, grid: 床の格子を何分の 1 に, edit: [[ファイル, 元の行, 置き換え]], rep: 反射を何回繰り返すか }
 const cross = (a, b) => b.reduce((s, [f, x, y]) => { if (s[f].split(x).length !== 2) throw Error(`置き換える行が見つかりません (${f}): ${x.slice(0, 80)}`); return { ...s, [f]: s[f].replace(x, () => y) }; }, a);
-const OWN = /^(a|layers|taps|multi|cone|view|thin|bin|steps|vis|cutoff|gather|raw|lost|f(Take|Hunt|Tries|See|Each|Steps|Bin|Old|Fine|Fix|Dim1|Zig|Form|All|Sharp|Soft|Blur))$/;   // 案ごとに効く設定
+const OWN = /^(a|layers|taps|multi|cone|view|thin|bin|steps|vis|cutoff|gather|raw|lost|tier|fWet|fWetSee|f(Take|Hunt|Tries|See|Each|Steps|Bin|Old|Fine|Fix|Dim1|Zig|Form|All|Sharp|Soft|Blur))$/;   // 案ごとに効く設定
 export async function setup(plans) {
   const { dev, bench } = window.app, { W, X, src } = bench(), list = [];
   for (const [name, p] of Object.entries(plans)) {
@@ -22,7 +22,7 @@ export async function measure(plans, rounds = 120) {
   const { dev } = window.app, { list, W, X } = await setup(plans), K = list.length, qs = dev.createQuerySet({ type: 'timestamp', count: K * 2 }), qb = dev.createBuffer({ size: K * 16, usage: GPUBufferUsage.QUERY_RESOLVE | GPUBufferUsage.COPY_SRC }), dummy = dev.createTexture({ size: [1, 1], format: 'rgba16float', usage: 2 }), pool = [], out = list.map(() => []), flight = [];
   const one = () => {
     const order = list.map((_, i) => i); for (let i = K - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [order[i], order[j]] = [order[j], order[i]]; }
-    const e = dev.createCommandEncoder(); for (const i of order) { const l = list[i], p = e.beginRenderPass({ colorAttachments: [{ view: X.vF, loadOp: 'clear', storeOp: 'store' }], depthStencilAttachment: { view: l.vz, depthLoadOp: 'load', depthStoreOp: 'store' }, timestampWrites: { querySet: qs, beginningOfPassWriteIndex: i * 2, endOfPassWriteIndex: i * 2 + 1 } }); p.setBindGroup(0, W.main0); p.setBindGroup(1, l.m === 6 ? W.fast.maps : W.maps); p.setBindGroup(2, W.geo); p.setBindGroup(3, W.fast.group); if (l.wet) l.wet(p, l.m, l.o); p.setPipeline(l.pl); p.draw(l.n); p.end(); e.copyTextureToTexture({ texture: X.F }, { texture: dummy }, [1, 1]); }   // 写しを 1 画素取る = 前の描画が全部終わるのを待たせる
+    const e = dev.createCommandEncoder(); for (const i of order) { const l = list[i], p = e.beginRenderPass({ colorAttachments: [{ view: X.vF, loadOp: 'clear', storeOp: 'store' }], depthStencilAttachment: { view: l.vz, depthLoadOp: 'load', depthStoreOp: 'store' }, timestampWrites: { querySet: qs, beginningOfPassWriteIndex: i * 2, endOfPassWriteIndex: i * 2 + 1 } }); p.setBindGroup(0, W.main0); p.setBindGroup(1, l.m === 6 ? W.fast.maps : W.maps); p.setBindGroup(2, W.geo); p.setBindGroup(3, W.fast.group); if (l.wet) { const k = { ...window.app.opt }; Object.assign(window.app.opt, l.o); l.wet(p, l.m); Object.assign(window.app.opt, k); } p.setPipeline(l.pl); p.draw(l.n); p.end(); e.copyTextureToTexture({ texture: X.F }, { texture: dummy }, [1, 1]); }   // 写しを 1 画素取る = 前の描画が全部終わるのを待たせる
     const r = pool.pop() || dev.createBuffer({ size: K * 16, usage: 9 }); e.resolveQuerySet(qs, 0, K * 2, qb, 0); e.copyBufferToBuffer(qb, 0, r, 0, K * 16); dev.queue.submit([e.finish()]);
     return r.mapAsync(1).then(() => { const q = new BigUint64Array(r.getMappedRange()); list.forEach((_, i) => out[i].push(Number(q[i * 2 + 1] - q[i * 2]) / 1e6)); r.unmap(); pool.push(r); });
   };

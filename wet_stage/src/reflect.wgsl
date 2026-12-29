@@ -141,12 +141,13 @@ fn reflection(s: Surf, l: Lobe) -> Refl {
 }
 override SLIM_R: f32 = 0.0; override SLIM_A: f32 = 0.0; override SLIM_B: f32 = 0.0; override SPILL: f32 = 3.0;   // 人物の囲い: 0 = 球, それ以外 = 縦の柱 (半径と、腰からの下端・上端)。SPILL = ぼけの幅の何倍まで見るか
 // 床に映る人物。反射のぼけの中で、カプセルが占める割合を式で出す (幅の決まった帯が GGX の裾で隠す割合)
+override FOLKSET: u32 = 0x1ffffu;   // 人物の棒のうち使う物 (1 人 17 本の印)
 fn people(s: Surf, l: Lobe, back: vec3f) -> vec3f {
   var c = back; let n = min(u32(U.opt2.x), 40u);
   for (var g = 0u; g < 2u; g++) {
     let w = u32(U.opt2.x) / 2u; let ctr = chars[g * w * 3u].xyz + vec3f(0.0, -0.05, 0.0); let v = ctr - s.P; let up = select(0.0, clamp((dot(v, l.z) * l.z.y - v.y) / max(1.0 - l.z.y * l.z.y, 1e-3), SLIM_A, SLIM_B), SLIM_R > 0.0); let far = length(cross(v + vec3f(0.0, up, 0.0), l.z)); if (dot(v, l.z) < -1.1 || far > select(1.15, SLIM_R, SLIM_R > 0.0) + length(v) / l.sx * SPILL) { continue; }
     for (var i = g * w; i < min((g + 1u) * w, n); i++) {
-      if (WET && i32(i) == ownPart) { continue; } let A = chars[i * 3u]; let B = chars[i * 3u + 1u].xyz; let a = A.xyz - s.P; let ax = B - A.xyz; let b2 = dot(ax, ax); let bd = dot(ax, l.z); let den = max(b2 - bd * bd, 1e-6);
+      if (((FOLKSET >> (i - g * w)) & 1u) == 0u) { continue; } if (WET && i32(i) == ownPart) { continue; } let A = chars[i * 3u]; let B = chars[i * 3u + 1u].xyz; let a = A.xyz - s.P; let ax = B - A.xyz; let b2 = dot(ax, ax); let bd = dot(ax, l.z); let den = max(b2 - bd * bd, 1e-6);
       let k = saturate((dot(a, l.z) * bd - dot(a, ax)) / den); let X = a + ax * k; let z = dot(X, l.z); if (z <= A.w * 0.5) { continue; }
       let q = vec2f(dot(X, l.x) * l.sx, dot(X, l.y) * l.sy) / z; let x = length(q); let m = X - l.z * z; let ml = length(m); var nrm = vec2f(l.sx, l.sy); if (ml > 1e-5) { let u = m / ml; nrm = vec2f(dot(u, l.x) * l.sx, dot(u, l.y) * l.sy); } else { nrm = vec2f(0.0, l.sy); }
       let r = A.w / z * length(nrm); let e0 = x + r; let e1 = x - r; let cov = 0.5 * (e0 * inverseSqrt(e0 * e0 + 1.0) - e1 * inverseSqrt(e1 * e1 + 1.0)); if (cov < 0.01) { continue; }
